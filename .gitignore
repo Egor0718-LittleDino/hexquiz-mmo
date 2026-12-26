@@ -1,5 +1,8 @@
 node_modules/
-hexquiz.db
-hexquiz.db-shm
-hexquiz.db-wal
+data/
+*.db
+*.db-shm
+*.db-wal
 .env
+.jwt_secret
+.DS_Store
