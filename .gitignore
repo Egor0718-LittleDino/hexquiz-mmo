@@ -1,0 +1,5 @@
+node_modules/
+hexquiz.db
+hexquiz.db-shm
+hexquiz.db-wal
+.env
