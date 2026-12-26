@@ -177,26 +177,37 @@ const state = {
   expandableOcean: [],
   expandableOceanMap: new Map(),
   reclaimTerrainChoice: 'grass',
-  cam: { x: 0, y: 0, zoom: 0.9, targetX: null, targetY: null, targetZoom: null, shake: 0 },
+  cam: {
+    x: 0, y: 0, zoom: 0.9,
+    targetX: null, targetY: null, targetZoom: null,
+    vx: 0, vy: 0,
+    wheelZoomTarget: null, wheelAnchorWorld: null, wheelAnchorScreen: null,
+    shake: 0
+  },
   hitStopFrames: 0,
   screenFlashAlpha: 0,
   screenFlashColor: '#fff',
   hoveredHex: null,
+  lastHoverKey: '',
+  pressedHex: null,
   selectedCoordKey: null,
   selectedHex: null,
   focusedOwnerId: null,
   targetingItem: null,
+  gestureMode: 'idle',
   projectiles: [],
   particles: [],
   slashes: [],
   shockwaves: [],
+  tapRipples: [],
   lightBeams: [],
   floatingTexts: [],
   wrongLogs: [],
   activeQuiz: null,
   pendingFX: null,
   restReadyAt: 0,
-  minimapVisible: window.innerWidth > 680
+  minimapVisible: window.innerWidth > 680,
+  googleConfig: { googleEnabled: false, googleClientId: null }
 };
 
 if (!state.minimapVisible) {
@@ -287,11 +298,12 @@ function syncCategoriesDropdown(cats) {
 function upsertClientTile(row, preserveAnim = true) {
   const k = hexKey(row.q, row.r), existing = state.tiles.get(k), px = hexToPixel(row.q, row.r);
   const tile = existing && preserveAnim ? existing : {
-    q: row.q, r: row.r, x: px.x, y: px.y, variant: Math.abs(row.q * 7 + row.r * 13) % 3,
+    key: k, q: row.q, r: row.r, x: px.x, y: px.y, variant: Math.abs(row.q * 7 + row.r * 13) % 3,
     displayHp: row.hp, trailHp: row.hp, trailDelay: 0, liftY: 0, bounceVel: 0,
     shakeTime: 0, flashAlpha: 0, flashColor: '#fff', crackAlpha: 0,
     hpBarScale: 1, hpBarShake: 0, hpBarFlash: 0, decoScale: 1, flagDrop: 0
   };
+  tile.key = k;
   tile.terrain = row.terrain;
   tile.owner_id = row.owner_id ? Number(row.owner_id) : null;
   tile.owner_name = row.owner_name || null;
@@ -979,22 +991,40 @@ function openShieldPopup(hex) {
     }
   }
   popup.style.display = 'block';
-  repositionShieldPopup();
+  popup.classList.remove('pop-in');
+  void popup.offsetWidth;
+  popup.classList.add('pop-in');
+  lastPopupPos.x = -9999; lastPopupPos.y = -9999;
+  repositionShieldPopup(true);
 }
 
-function repositionShieldPopup() {
+const lastPopupPos = { x: -9999, y: -9999, mobile: null };
+function repositionShieldPopup(force = false) {
   if (!state.selectedHex) return;
   const popup = document.getElementById('shieldPopup');
   if (popup.style.display === 'none') return;
-  if (window.innerWidth <= 680) {
-    popup.classList.add('mobile-sheet');
+  const isMobile = window.innerWidth <= 680;
+  if (isMobile) {
+    if (force || lastPopupPos.mobile !== true) {
+      popup.classList.add('mobile-sheet');
+      popup.style.transform = '';
+      lastPopupPos.mobile = true;
+    }
     return;
   }
-  popup.classList.remove('mobile-sheet');
+  if (lastPopupPos.mobile !== false) {
+    popup.classList.remove('mobile-sheet');
+    lastPopupPos.mobile = false;
+  }
   const px = hexToPixel(state.selectedHex.q, state.selectedHex.r);
   const sx = px.x * state.cam.zoom + state.cam.x, sy = px.y * state.cam.zoom + state.cam.y;
-  popup.style.left = Math.max(92, Math.min(window.innerWidth - 270, sx - 130)) + 'px';
-  popup.style.top = Math.max(62, Math.min(window.innerHeight - 320, sy - 278)) + 'px';
+  const x = Math.round(Math.max(92, Math.min(window.innerWidth - 270, sx - 130)));
+  const y = Math.round(Math.max(62, Math.min(window.innerHeight - 320, sy - 278)));
+  if (force || Math.abs(x - lastPopupPos.x) >= 1 || Math.abs(y - lastPopupPos.y) >= 1) {
+    lastPopupPos.x = x;
+    lastPopupPos.y = y;
+    popup.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+  }
 }
 function closeShieldPopup() {
   document.getElementById('shieldPopup').style.display = 'none';
@@ -1187,23 +1217,37 @@ function centerOnHome(smooth = false) {
   const hq = state.user?.home_q ?? 0, hr = state.user?.home_r ?? 0, px = hexToPixel(hq, hr);
   const z = window.innerWidth < 680 ? 0.72 : 0.9;
   const tx = window.innerWidth / 2 - px.x * z, ty = window.innerHeight / 2 - px.y * z;
+  state.cam.vx = 0; state.cam.vy = 0; state.cam.wheelZoomTarget = null;
   if (smooth) { state.cam.targetX = tx; state.cam.targetY = ty; state.cam.targetZoom = z; }
   else { state.cam.x = tx; state.cam.y = ty; state.cam.zoom = z; }
 }
 function focusOnPoint(wx, wy) {
   const sx = wx * state.cam.zoom + state.cam.x, sy = wy * state.cam.zoom + state.cam.y;
   if (sx < 140 || sx > window.innerWidth - 180 || sy < 110 || sy > window.innerHeight - 150) {
+    state.cam.vx = 0; state.cam.vy = 0;
     state.cam.targetX = window.innerWidth / 2 - wx * state.cam.zoom;
     state.cam.targetY = window.innerHeight / 2 - wy * state.cam.zoom;
   }
 }
 function zoomBy(factor) {
   const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
-  const b = s2w(cx, cy);
-  state.cam.targetZoom = null;
-  state.cam.zoom = Math.max(0.38, Math.min(2.1, state.cam.zoom * factor));
-  state.cam.x = cx - b.x * state.cam.zoom;
-  state.cam.y = cy - b.y * state.cam.zoom;
+  const curTarget = state.cam.wheelZoomTarget ?? state.cam.zoom;
+  state.cam.targetZoom = null; state.cam.targetX = null; state.cam.targetY = null;
+  state.cam.vx = 0; state.cam.vy = 0;
+  state.cam.wheelAnchorScreen = { x: cx, y: cy };
+  state.cam.wheelAnchorWorld = s2w(cx, cy);
+  state.cam.wheelZoomTarget = Math.max(0.38, Math.min(2.1, curTarget * factor));
+  showGesturePill('🔍 縮放 ' + Math.round(state.cam.wheelZoomTarget * 100) + '%', true, 750);
+}
+function clampCameraSoft() {
+  const maxSpan = (state.worldRadius + 7) * HEX_SIZE * 1.65 * state.cam.zoom;
+  const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+  const minX = cx - maxSpan, maxX = cx + maxSpan;
+  const minY = cy - maxSpan * Y_SCALE, maxY = cy + maxSpan * Y_SCALE;
+  if (state.cam.x < minX) { state.cam.x = minX; state.cam.vx = 0; }
+  else if (state.cam.x > maxX) { state.cam.x = maxX; state.cam.vx = 0; }
+  if (state.cam.y < minY) { state.cam.y = minY; state.cam.vy = 0; }
+  else if (state.cam.y > maxY) { state.cam.y = maxY; state.cam.vy = 0; }
 }
 function toggleMinimap() {
   state.minimapVisible = !state.minimapVisible;
@@ -1232,9 +1276,12 @@ function drawBuilding(type, color, time, tile) {
   }
 }
 
-function drawSingleTile(t, time, myId, isSpotlighted) {
-  const k = hexKey(t.q, t.r), mon = state.monsters.get(k);
-  const isHov = state.hoveredHex && state.hoveredHex.q === t.q && state.hoveredHex.r === t.r, isSel = state.selectedCoordKey === k;
+function drawSingleTile(t, time, nowMs, myId, isSpotlighted) {
+  const k = t.key, mon = state.monsters.get(k);
+  const isPanning = state.gestureMode === 'panning' || state.gestureMode === 'pinching';
+  const isHov = !isPanning && state.hoveredHex && state.hoveredHex.q === t.q && state.hoveredHex.r === t.r;
+  const isPressed = state.pressedHex && state.pressedHex.q === t.q && state.pressedHex.r === t.r;
+  const isSel = state.selectedCoordKey === k;
   const sx = t.shakeTime > 0 ? (Math.random() - 0.5) * t.shakeTime * 19 : 0, sy = t.shakeTime > 0 ? (Math.random() - 0.5) * t.shakeTime * 19 : 0;
   const cx = t.x + sx, cy = t.y + sy + t.liftY;
   ctx.drawImage(t.sprite, cx - SPRITE_CX, cy - SPRITE_CY, SPRITE_W, SPRITE_H);
@@ -1253,11 +1300,23 @@ function drawSingleTile(t, time, myId, isSpotlighted) {
     ctx.save(); traceHexAt(ctx, cx, cy, HEX_SIZE - 4.5); ctx.setLineDash([7, 4.5]); ctx.lineDashOffset = -time * 0.022;
     ctx.strokeStyle = 'rgba(255,224,70,' + (0.6 + 0.4 * Math.sin(time * 0.006)) + ')'; ctx.lineWidth = 2.8; ctx.stroke(); ctx.restore();
   }
-  if (isHov) { traceHexAt(ctx, cx, cy, HEX_SIZE - 0.5); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.4; ctx.stroke(); }
+  if (isPressed) {
+    traceHexAt(ctx, cx, cy, HEX_SIZE - 0.5);
+    ctx.fillStyle = 'rgba(251,191,36,0.28)'; ctx.fill();
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3.2; ctx.stroke();
+  } else if (isHov) {
+    traceHexAt(ctx, cx, cy, HEX_SIZE - 0.5);
+    ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke();
+  }
   if (isSel) {
-    ctx.save(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.save();
+    traceHexAt(ctx, cx, cy, HEX_SIZE - 1);
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3.4; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.6;
     ctx.beginPath(); ctx.ellipse(cx, cy + 2, 22, 16, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx - 28, cy + 2); ctx.lineTo(cx - 16, cy + 2); ctx.moveTo(cx + 16, cy + 2); ctx.lineTo(cx + 28, cy + 2); ctx.moveTo(cx, cy - 18); ctx.lineTo(cx, cy - 9); ctx.moveTo(cx, cy + 13); ctx.lineTo(cx, cy + 22); ctx.stroke(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(cx - 28, cy + 2); ctx.lineTo(cx - 16, cy + 2); ctx.moveTo(cx + 16, cy + 2); ctx.lineTo(cx + 28, cy + 2); ctx.moveTo(cx, cy - 18); ctx.lineTo(cx, cy - 9); ctx.moveTo(cx, cy + 13); ctx.lineTo(cx, cy + 22); ctx.stroke();
+    ctx.restore();
   }
   if (t.crackAlpha > 0.02) { ctx.save(); ctx.globalAlpha = t.crackAlpha * 0.78; ctx.strokeStyle = '#3e2723'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - 14, cy - 6); ctx.lineTo(cx - 2, cy); ctx.lineTo(cx + 13, cy + 5); ctx.moveTo(cx - 2, cy); ctx.lineTo(cx + 6, cy - 10); ctx.stroke(); ctx.restore(); }
 
@@ -1277,7 +1336,7 @@ function drawSingleTile(t, time, myId, isSpotlighted) {
     ctx.restore();
   } else {
     if (t.deco) { ctx.save(); ctx.translate(cx, cy + 4); ctx.scale(t.decoScale, t.decoScale); drawBuilding(t.deco, t.owner_color, time, t); ctx.restore(); }
-    if (t.shield_until > Date.now()) { ctx.save(); ctx.fillStyle = 'rgba(255,215,64,0.22)'; ctx.strokeStyle = 'rgba(255,241,118,0.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy - 4, 24, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
+    if (t.shield_until > nowMs) { ctx.save(); ctx.fillStyle = 'rgba(255,215,64,0.22)'; ctx.strokeStyle = 'rgba(255,241,118,0.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy - 4, 24, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
     const fx = cx - 18, fy = cy + 7 - t.flagDrop, wave = Math.sin(time * 0.008 + t.q) * 2.2;
     ctx.strokeStyle = '#3e2723'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 22); ctx.stroke();
     ctx.fillStyle = t.owner_id ? t.owner_color : '#37474f';
@@ -1296,6 +1355,54 @@ function drawSingleTile(t, time, myId, isSpotlighted) {
     }
   }
   if (t.flashAlpha > 0.01) { ctx.save(); traceHexAt(ctx, cx, cy, HEX_SIZE - 0.5); ctx.globalAlpha = t.flashAlpha; ctx.fillStyle = t.flashColor; ctx.fill(); ctx.restore(); }
+}
+
+function drawHoverIntentBadge() {
+  if (!state.user || state.selectedCoordKey || state.gestureMode === 'panning' || state.gestureMode === 'pinching' || !state.hoveredHex) return;
+  if (window.innerWidth <= 680) return;
+  const k = hexKey(state.hoveredHex.q, state.hoveredHex.r);
+  const mon = state.monsters.get(k);
+  const tile = state.tiles.get(k);
+  const ocean = !tile ? state.expandableOceanMap.get(k) : null;
+  let label = '', accent = '#fbbf24', wx = 0, wy = 0;
+
+  if (mon) {
+    const px = hexToPixel(mon.q, mon.r); wx = px.x; wy = px.y - 42;
+    label = '☠️ 點擊討伐 ' + mon.name; accent = '#e879f9';
+  } else if (tile) {
+    wx = tile.x; wy = tile.y + tile.liftY - 40;
+    if (state.targetingItem) {
+      label = '🎯 施放 ' + state.targetingItem.icon + state.targetingItem.name; accent = '#f97316';
+    } else if (isTileFriendly(tile)) {
+      label = Number(tile.owner_id) === Number(state.user.id) ? '🔨 點擊訓練強化' : ('🛡️ 協防 ' + (tile.owner_name || '隊友'));
+      accent = '#4ade80';
+    } else if (tile.isAttackable) {
+      label = tile.owner_id ? ('⚔️ 點擊攻打 ' + tile.owner_name) : '🚩 點擊答題佔領';
+      accent = '#f87171';
+    } else {
+      label = tile.owner_id ? ('🔒 ' + tile.owner_name + '（需相鄰）') : '✨ 中立野地（可空降）';
+      accent = '#94a3b8';
+    }
+  } else if (ocean) {
+    wx = ocean.x; wy = ocean.y - 34;
+    label = state.protectedOceans.has(k) ? '🐳 保育海域' : '🏝️ 點擊填海造陸';
+    accent = '#22d3ee';
+  } else {
+    return;
+  }
+
+  ctx.save();
+  ctx.font = '800 12px "Outfit","Noto Sans TC",sans-serif';
+  const tw = ctx.measureText(label).width;
+  const bw = tw + 18, bh = 24, bx = wx - bw / 2, by = wy - bh / 2;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 999); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, wx, wy + 0.5);
+  ctx.restore();
 }
 
 // --- Interactive Minimap Rendering & Click/Drag ---
@@ -1354,62 +1461,140 @@ mmCanvas.addEventListener('pointerdown', e => { mmDragging = true; mmCanvas.setP
 mmCanvas.addEventListener('pointermove', e => { if (mmDragging) panFromMinimapEvent(e.clientX, e.clientY); });
 mmCanvas.addEventListener('pointerup', () => { mmDragging = false; });
 
-// --- Main Render Loop ---
-let fpsFrames = 0, fpsLast = performance.now(), mmFrameCount = 0;
+// --- Main Render Loop (Delta-Time Smooth 60-120FPS + Zero-GC Buffers) ---
+let fpsFrames = 0, fpsLast = performance.now(), mmFrameCount = 0, lastFrameTime = performance.now();
+const visNormal = [], visFocused = [], allVis = [];
+const pressedKeys = new Set();
+
 function render(time) {
+  const dt = Math.min(0.05, Math.max(0.001, (time - lastFrameTime) / 1000));
+  lastFrameTime = time;
+  const dt60 = dt * 60;
+  const nowMs = Date.now();
+  const damp = (rate) => 1 - Math.exp(-rate * dt);
+
   fpsFrames++;
   if (time - fpsLast >= 500) {
     document.getElementById('fpsText').textContent = Math.round(fpsFrames * 1000 / (time - fpsLast)) + ' FPS';
     fpsFrames = 0; fpsLast = time;
   }
+
   const w = window.innerWidth, h = window.innerHeight, paused = state.hitStopFrames > 0;
   if (paused) state.hitStopFrames--;
+
   if (!paused) {
+    // Keyboard smooth panning (Arrows / WASD)
+    if (pressedKeys.size > 0 && state.user) {
+      const panSpeed = 620 * dt;
+      let kx = 0, ky = 0;
+      if (pressedKeys.has('ArrowLeft') || pressedKeys.has('KeyA')) kx += panSpeed;
+      if (pressedKeys.has('ArrowRight') || pressedKeys.has('KeyD')) kx -= panSpeed;
+      if (pressedKeys.has('ArrowUp') || pressedKeys.has('KeyW')) ky += panSpeed;
+      if (pressedKeys.has('ArrowDown') || pressedKeys.has('KeyS')) ky -= panSpeed;
+      if (kx || ky) {
+        state.cam.targetX = state.cam.targetY = null;
+        state.cam.vx = 0; state.cam.vy = 0;
+        state.cam.x += kx; state.cam.y += ky;
+        clampCameraSoft();
+      }
+    }
+
+    // Smooth focal-point wheel / button zoom
+    if (state.cam.wheelZoomTarget !== null && state.cam.wheelAnchorWorld && state.cam.wheelAnchorScreen) {
+      const kZoom = damp(16);
+      state.cam.zoom += (state.cam.wheelZoomTarget - state.cam.zoom) * kZoom;
+      state.cam.x = state.cam.wheelAnchorScreen.x - state.cam.wheelAnchorWorld.x * state.cam.zoom;
+      state.cam.y = state.cam.wheelAnchorScreen.y - state.cam.wheelAnchorWorld.y * state.cam.zoom;
+      if (Math.abs(state.cam.wheelZoomTarget - state.cam.zoom) < 0.002) {
+        state.cam.zoom = state.cam.wheelZoomTarget;
+        state.cam.x = state.cam.wheelAnchorScreen.x - state.cam.wheelAnchorWorld.x * state.cam.zoom;
+        state.cam.y = state.cam.wheelAnchorScreen.y - state.cam.wheelAnchorWorld.y * state.cam.zoom;
+        state.cam.wheelZoomTarget = null;
+      }
+      clampCameraSoft();
+    }
+
+    // Target camera glide (Home / Boss / Battle Feed jump)
     if (state.cam.targetX !== null) {
-      state.cam.x += (state.cam.targetX - state.cam.x) * 0.14;
-      state.cam.y += (state.cam.targetY - state.cam.y) * 0.14;
-      if (Math.hypot(state.cam.targetX - state.cam.x, state.cam.targetY - state.cam.y) < 0.8) state.cam.targetX = state.cam.targetY = null;
+      const kCam = damp(9.5);
+      state.cam.x += (state.cam.targetX - state.cam.x) * kCam;
+      state.cam.y += (state.cam.targetY - state.cam.y) * kCam;
+      if (Math.hypot(state.cam.targetX - state.cam.x, state.cam.targetY - state.cam.y) < 0.6) {
+        state.cam.x = state.cam.targetX; state.cam.y = state.cam.targetY;
+        state.cam.targetX = state.cam.targetY = null;
+      }
     }
     if (state.cam.targetZoom !== null) {
-      state.cam.zoom += (state.cam.targetZoom - state.cam.zoom) * 0.14;
-      if (Math.abs(state.cam.targetZoom - state.cam.zoom) < 0.005) state.cam.targetZoom = null;
+      const kZ = damp(9.5);
+      state.cam.zoom += (state.cam.targetZoom - state.cam.zoom) * kZ;
+      if (Math.abs(state.cam.targetZoom - state.cam.zoom) < 0.003) {
+        state.cam.zoom = state.cam.targetZoom;
+        state.cam.targetZoom = null;
+      }
     }
-    if (state.screenFlashAlpha > 0) state.screenFlashAlpha = Math.max(0, state.screenFlashAlpha - 0.035);
+
+    // Kinetic inertia coasting after drag release
+    if (state.gestureMode === 'idle' && (Math.abs(state.cam.vx) > 6 || Math.abs(state.cam.vy) > 6)) {
+      state.cam.x += state.cam.vx * dt;
+      state.cam.y += state.cam.vy * dt;
+      const friction = Math.exp(-7.8 * dt);
+      state.cam.vx *= friction;
+      state.cam.vy *= friction;
+      clampCameraSoft();
+    } else if (state.gestureMode === 'idle') {
+      state.cam.vx = 0; state.cam.vy = 0;
+    }
+
+    if (state.screenFlashAlpha > 0) state.screenFlashAlpha = Math.max(0, state.screenFlashAlpha - 2.1 * dt);
   }
+
   let shakeX = 0, shakeY = 0;
-  if (state.cam.shake > 0.25) { shakeX = (Math.random() - 0.5) * state.cam.shake * 2; shakeY = (Math.random() - 0.5) * state.cam.shake * 2; if (!paused) state.cam.shake *= 0.84; } else state.cam.shake = 0;
+  if (state.cam.shake > 0.25) {
+    shakeX = (Math.random() - 0.5) * state.cam.shake * 2;
+    shakeY = (Math.random() - 0.5) * state.cam.shake * 2;
+    if (!paused) state.cam.shake *= Math.pow(0.84, dt60);
+  } else state.cam.shake = 0;
 
   ctx.fillStyle = oceanGrad; ctx.fillRect(0, 0, w, h);
 
   const margin = 125;
   const minWX = (-margin - state.cam.x) / state.cam.zoom, maxWX = (w + margin - state.cam.x) / state.cam.zoom;
   const minWY = (-margin - state.cam.y) / state.cam.zoom, maxWY = (h + margin - state.cam.y) / state.cam.zoom;
-  const visNormal = [], visFocused = [], focusId = state.focusedOwnerId, selKey = state.selectedCoordKey;
+  const focusId = state.focusedOwnerId, selKey = state.selectedCoordKey;
+  const isPanning = state.gestureMode === 'panning' || state.gestureMode === 'pinching';
+  visNormal.length = 0; visFocused.length = 0; allVis.length = 0;
+
+  const kHp = damp(18), kTrail = damp(5), kBar = damp(8.5);
+  const springFriction = Math.pow(0.72, dt60);
 
   for (let i = 0; i < state.sortedTiles.length; i++) {
     const t = state.sortedTiles[i];
     if (!paused) {
-      const hov = state.hoveredHex && state.hoveredHex.q === t.q && state.hoveredHex.r === t.r;
-      const targetLift = (hov || selKey === hexKey(t.q, t.r)) ? -5 : 0;
-      t.bounceVel += (targetLift - t.liftY) * 0.19; t.bounceVel *= 0.72; t.liftY += t.bounceVel;
-      if (t.shakeTime > 0) t.shakeTime = Math.max(0, t.shakeTime - 0.016);
-      if (t.flashAlpha > 0) t.flashAlpha = Math.max(0, t.flashAlpha - 0.05);
-      if (t.crackAlpha > 0) t.crackAlpha = Math.max(0, t.crackAlpha - 0.006);
-      if (t.decoScale < 1) t.decoScale = Math.min(1, t.decoScale + 0.09);
-      if (t.flagDrop > 0) t.flagDrop = Math.max(0, t.flagDrop * 0.76 - 0.5);
-      t.hpBarScale += (1 - t.hpBarScale) * 0.14;
-      if (t.hpBarShake > 0) t.hpBarShake = Math.max(0, t.hpBarShake - 0.018);
-      if (t.hpBarFlash > 0) t.hpBarFlash = Math.max(0, t.hpBarFlash - 0.08);
-      t.displayHp += (t.hp - t.displayHp) * 0.32;
-      if (t.trailDelay > 0) t.trailDelay--; else t.trailHp += (t.hp - t.trailHp) * 0.08;
+      const isPressed = state.pressedHex && state.pressedHex.q === t.q && state.pressedHex.r === t.r;
+      const hov = !isPanning && state.hoveredHex && state.hoveredHex.q === t.q && state.hoveredHex.r === t.r;
+      const targetLift = isPressed ? 3.5 : (selKey === t.key ? -6.5 : (hov ? -4.5 : 0));
+      t.bounceVel += (targetLift - t.liftY) * 0.2 * dt60;
+      t.bounceVel *= springFriction;
+      t.liftY += t.bounceVel * dt60;
+      if (t.shakeTime > 0) t.shakeTime = Math.max(0, t.shakeTime - dt);
+      if (t.flashAlpha > 0) t.flashAlpha = Math.max(0, t.flashAlpha - 3.0 * dt);
+      if (t.crackAlpha > 0) t.crackAlpha = Math.max(0, t.crackAlpha - 0.36 * dt);
+      if (t.decoScale < 1) t.decoScale = Math.min(1, t.decoScale + 5.4 * dt);
+      if (t.flagDrop > 0) t.flagDrop = Math.max(0, t.flagDrop * Math.pow(0.76, dt60) - 30 * dt);
+      t.hpBarScale += (1 - t.hpBarScale) * kBar;
+      if (t.hpBarShake > 0) t.hpBarShake = Math.max(0, t.hpBarShake - 1.1 * dt);
+      if (t.hpBarFlash > 0) t.hpBarFlash = Math.max(0, t.hpBarFlash - 4.8 * dt);
+      t.displayHp += (t.hp - t.displayHp) * kHp;
+      if (t.trailDelay > 0) t.trailDelay = Math.max(0, t.trailDelay - dt60);
+      else t.trailHp += (t.hp - t.trailHp) * kTrail;
     }
     if (t.x >= minWX && t.x <= maxWX && t.y >= minWY && t.y <= maxWY) {
+      allVis.push(t);
       if (focusId !== null && t.owner_id === focusId) visFocused.push(t);
-      else if (focusId === null && selKey === hexKey(t.q, t.r)) visFocused.push(t);
+      else if (focusId === null && selKey === t.key) visFocused.push(t);
       else visNormal.push(t);
     }
   }
-  const allVis = visNormal.length && visFocused.length ? [...visNormal, ...visFocused] : (visFocused.length ? visFocused : visNormal);
   const myId = state.user ? Number(state.user.id) : -1;
 
   ctx.save(); ctx.translate(state.cam.x + shakeX, state.cam.y + shakeY); ctx.scale(state.cam.zoom, state.cam.zoom);
@@ -1421,81 +1606,164 @@ function render(time) {
   ctx.save();
   for (let i = 0; i < state.expandableOcean.length; i++) {
     const o = state.expandableOcean[i]; if (o.x < minWX || o.x > maxWX || o.y < minWY || o.y > maxWY) continue;
-    const isHov = state.hoveredHex && state.hoveredHex.q === o.q && state.hoveredHex.r === o.r;
-    traceHexAt(ctx, o.x, o.y + 4, HEX_SIZE - 3.5);
-    ctx.fillStyle = isHov ? 'rgba(178,252,255,0.34)' : 'rgba(255,255,255,0.11)'; ctx.fill();
+    const isHov = !isPanning && state.hoveredHex && state.hoveredHex.q === o.q && state.hoveredHex.r === o.r;
+    const isPr = state.pressedHex && state.pressedHex.q === o.q && state.pressedHex.r === o.r;
+    traceHexAt(ctx, o.x, o.y + (isPr ? 7 : 4), HEX_SIZE - 3.5);
+    ctx.fillStyle = isPr ? 'rgba(251,191,36,0.34)' : (isHov ? 'rgba(178,252,255,0.34)' : 'rgba(255,255,255,0.11)'); ctx.fill();
     ctx.setLineDash([6, 5]); ctx.lineDashOffset = -time * 0.018;
-    ctx.strokeStyle = isHov ? '#fff' : ('rgba(178,255,255,' + oceanPulse + ')'); ctx.lineWidth = isHov ? 2.6 : 1.9; ctx.stroke();
+    ctx.strokeStyle = isPr ? '#fbbf24' : (isHov ? '#fff' : ('rgba(178,255,255,' + oceanPulse + ')'));
+    ctx.lineWidth = (isPr || isHov) ? 2.6 : 1.9; ctx.stroke();
     if (state.protectedOceans.has(o.key)) { ctx.setLineDash([]); ctx.font = '18px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🐳', o.x, o.y + 10); }
-    else if (isHov) { ctx.setLineDash([]); ctx.font = '900 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText('🏝️＋', o.x, o.y + 8); }
+    else if (isHov || isPr) { ctx.setLineDash([]); ctx.font = '900 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText('🏝️＋', o.x, o.y + 8); }
   }
   ctx.restore();
 
-  for (let i = 0; i < visNormal.length; i++) drawSingleTile(visNormal[i], time, myId, false);
+  for (let i = 0; i < visNormal.length; i++) drawSingleTile(visNormal[i], time, nowMs, myId, false);
   ctx.restore();
 
   if (selKey) {
     ctx.fillStyle = focusId !== null ? 'rgba(8,16,28,0.52)' : 'rgba(8,16,28,0.3)';
     ctx.fillRect(0, 0, w, h);
     ctx.save(); ctx.translate(state.cam.x + shakeX, state.cam.y + shakeY); ctx.scale(state.cam.zoom, state.cam.zoom);
-    for (let i = 0; i < visFocused.length; i++) drawSingleTile(visFocused[i], time, myId, focusId !== null);
+    for (let i = 0; i < visFocused.length; i++) drawSingleTile(visFocused[i], time, nowMs, myId, focusId !== null);
     if (focusId === null && state.expandableOceanMap.has(selKey)) { const o = state.expandableOceanMap.get(selKey); traceHexAt(ctx, o.x, o.y + 4, HEX_SIZE - 2); ctx.fillStyle = 'rgba(77,208,225,0.38)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); }
     ctx.restore();
-    repositionShieldPopup();
+    repositionShieldPopup(false);
   }
 
   ctx.save(); ctx.translate(state.cam.x + shakeX, state.cam.y + shakeY); ctx.scale(state.cam.zoom, state.cam.zoom);
-  for (let i = state.lightBeams.length - 1; i >= 0; i--) { const b = state.lightBeams[i]; if (!paused) b.life -= 0.032; if (b.life <= 0) { state.lightBeams.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = b.life * 0.65; const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y - 250); g.addColorStop(0, b.color); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(b.x - b.width * b.life / 2, b.y - 250, b.width * b.life, 250); ctx.restore(); }
-  for (let i = state.projectiles.length - 1; i >= 0; i--) { const p = state.projectiles[i]; if (!paused) p.progress += p.speed; const t = Math.min(1, p.progress), x = p.sx + (p.tx - p.sx) * t, y = p.sy + (p.ty - p.sy) * t - Math.sin(t * Math.PI) * 85; ctx.save(); ctx.fillStyle = p.color; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill(); ctx.restore(); if (p.progress >= 1) { state.projectiles.splice(i, 1); if (p.onImpact) p.onImpact(); } }
-  for (let i = state.shockwaves.length - 1; i >= 0; i--) { const s = state.shockwaves[i]; if (!paused) { s.r += (s.maxRadius - s.r) * 0.18; s.life -= 0.045; } if (s.life <= 0) { state.shockwaves.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = s.life; ctx.strokeStyle = s.color; ctx.lineWidth = s.lineWidth * s.life; ctx.beginPath(); ctx.ellipse(s.x, s.y, s.r, s.r * Y_SCALE, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
-  for (let i = state.slashes.length - 1; i >= 0; i--) { const s = state.slashes[i]; if (!paused) s.life -= 0.075; if (s.life <= 0) { state.slashes.splice(i, 1); continue; } ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.angle); ctx.globalAlpha = s.life; ctx.strokeStyle = s.color; ctx.lineWidth = s.width * s.life; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 14, 38, Math.PI * 1.15, Math.PI * 1.9); ctx.stroke(); ctx.restore(); }
-  for (let i = state.particles.length - 1; i >= 0; i--) { const p = state.particles[i]; if (!paused) { p.x += p.vx; p.y += p.vy; p.vy += p.gravity; p.life -= p.decay; } if (p.life <= 0) { state.particles.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
-  for (let i = state.floatingTexts.length - 1; i >= 0; i--) { const f = state.floatingTexts[i]; if (!paused) { f.x += f.vx; f.y += f.vy; f.vy += f.gravity; f.scale += (f.targetScale - f.scale) * 0.2; f.life -= f.decay; } if (f.life <= 0) { state.floatingTexts.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = Math.min(1, f.life * 1.4); ctx.translate(f.x, f.y); ctx.scale(f.scale, f.scale); ctx.font = '900 18px sans-serif'; ctx.textAlign = 'center'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4.5; ctx.strokeText(f.text, 0, 0); ctx.fillStyle = f.color; ctx.fillText(f.text, 0, 0); ctx.restore(); }
+  // Tap confirmation ripples
+  for (let i = state.tapRipples.length - 1; i >= 0; i--) {
+    const r = state.tapRipples[i];
+    if (!paused) { r.r += (r.maxR - r.r) * damp(12); r.life -= 2.8 * dt; }
+    if (r.life <= 0) { state.tapRipples.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = r.life * 0.9;
+    ctx.strokeStyle = r.color;
+    ctx.lineWidth = 3.2 * r.life;
+    ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * Y_SCALE, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+  for (let i = state.lightBeams.length - 1; i >= 0; i--) { const b = state.lightBeams[i]; if (!paused) b.life -= 1.9 * dt; if (b.life <= 0) { state.lightBeams.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = b.life * 0.65; const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y - 250); g.addColorStop(0, b.color); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(b.x - b.width * b.life / 2, b.y - 250, b.width * b.life, 250); ctx.restore(); }
+  for (let i = state.projectiles.length - 1; i >= 0; i--) { const p = state.projectiles[i]; if (!paused) p.progress += p.speed * dt60; const t = Math.min(1, p.progress), x = p.sx + (p.tx - p.sx) * t, y = p.sy + (p.ty - p.sy) * t - Math.sin(t * Math.PI) * 85; ctx.save(); ctx.fillStyle = p.color; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill(); ctx.restore(); if (p.progress >= 1) { state.projectiles.splice(i, 1); if (p.onImpact) p.onImpact(); } }
+  for (let i = state.shockwaves.length - 1; i >= 0; i--) { const s = state.shockwaves[i]; if (!paused) { s.r += (s.maxRadius - s.r) * damp(11); s.life -= 2.7 * dt; } if (s.life <= 0) { state.shockwaves.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = s.life; ctx.strokeStyle = s.color; ctx.lineWidth = s.lineWidth * s.life; ctx.beginPath(); ctx.ellipse(s.x, s.y, s.r, s.r * Y_SCALE, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+  for (let i = state.slashes.length - 1; i >= 0; i--) { const s = state.slashes[i]; if (!paused) s.life -= 4.5 * dt; if (s.life <= 0) { state.slashes.splice(i, 1); continue; } ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.angle); ctx.globalAlpha = s.life; ctx.strokeStyle = s.color; ctx.lineWidth = s.width * s.life; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 14, 38, Math.PI * 1.15, Math.PI * 1.9); ctx.stroke(); ctx.restore(); }
+  for (let i = state.particles.length - 1; i >= 0; i--) { const p = state.particles[i]; if (!paused) { p.x += p.vx * dt60; p.y += p.vy * dt60; p.vy += p.gravity * dt60; p.life -= p.decay * dt60; } if (p.life <= 0) { state.particles.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+  for (let i = state.floatingTexts.length - 1; i >= 0; i--) { const f = state.floatingTexts[i]; if (!paused) { f.x += f.vx * dt60; f.y += f.vy * dt60; f.vy += f.gravity * dt60; f.scale += (f.targetScale - f.scale) * damp(12); f.life -= f.decay * dt60; } if (f.life <= 0) { state.floatingTexts.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = Math.min(1, f.life * 1.4); ctx.translate(f.x, f.y); ctx.scale(f.scale, f.scale); ctx.font = '900 18px sans-serif'; ctx.textAlign = 'center'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4.5; ctx.strokeText(f.text, 0, 0); ctx.fillStyle = f.color; ctx.fillText(f.text, 0, 0); ctx.restore(); }
+  drawHoverIntentBadge();
   ctx.restore();
 
   if (state.screenFlashAlpha > 0.005) { ctx.save(); ctx.globalAlpha = state.screenFlashAlpha; ctx.fillStyle = state.screenFlashColor; ctx.fillRect(0, 0, w, h); ctx.restore(); }
 
-  if ((++mmFrameCount % 2) === 0) drawMinimap(time);
+  if (mmDragging || (++mmFrameCount % 4) === 0) drawMinimap(time);
   requestAnimationFrame(render);
 }
 
-// --- Unified Pointer + Touch Pinch-Zoom Controls ---
+// --- Smart Pointer Gesture State Machine (Tap vs Pan vs Pinch-Zoom) ---
 const s2w = (sx, sy) => ({ x: (sx - state.cam.x) / state.cam.zoom, y: (sy - state.cam.y) / state.cam.zoom });
 const activePointers = new Map();
-let primaryStart = null, dragMoved = false, pinchInitDist = 0, pinchInitZoom = 1, pinchWorldMid = null;
+let primaryStart = null, pinchInitDist = 0, pinchInitZoom = 1, pinchWorldMid = null;
+let suppressTapUntil = 0, lastMoveTime = 0, lastMoveX = 0, lastMoveY = 0;
+let gesturePillTimer = null;
 
-function handleMapTap(clientX, clientY) {
+function showGesturePill(text, isZoom = false, autoHideMs = 0) {
+  const el = document.getElementById('gesturePill');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('zoom', isZoom);
+  el.classList.add('show');
+  clearTimeout(gesturePillTimer);
+  if (autoHideMs > 0) {
+    gesturePillTimer = setTimeout(() => el.classList.remove('show'), autoHideMs);
+  }
+}
+function hideGesturePill(delayMs = 260) {
+  const el = document.getElementById('gesturePill');
+  if (!el) return;
+  clearTimeout(gesturePillTimer);
+  gesturePillTimer = setTimeout(() => el.classList.remove('show'), delayMs);
+}
+function setGestureMode(mode) {
+  state.gestureMode = mode;
+  canvas.classList.toggle('is-panning', mode === 'panning');
+  canvas.classList.toggle('is-pinching', mode === 'pinching');
+}
+function spawnTapRipple(q, r, color = '#fde047') {
+  const px = hexToPixel(q, r);
+  state.tapRipples.push({ x: px.x, y: px.y + 2, r: 10, maxR: 54, color, life: 1 });
+}
+
+function handleMapTap(clientX, clientY, isTouch) {
   if (!state.user) return;
   const w = s2w(clientX, clientY), hex = pixelToHex(w.x, w.y);
-  if (state.targetingItem) { useItemNow(state.targetingItem.id, hex.q, hex.r); return; }
-  openShieldPopup(hex);
+  const k = hexKey(hex.q, hex.r);
+  if (state.targetingItem) {
+    spawnTapRipple(hex.q, hex.r, '#f97316');
+    if (isTouch && navigator.vibrate) navigator.vibrate(10);
+    useItemNow(state.targetingItem.id, hex.q, hex.r);
+    return;
+  }
+  const hasTile = state.tiles.has(k) || state.expandableOceanMap.has(k) || state.protectedOceans.has(k);
+  if (hasTile) {
+    if (state.selectedCoordKey === k) {
+      closeShieldPopup();
+      return;
+    }
+    spawnTapRipple(hex.q, hex.r, '#fde047');
+    if (isTouch && navigator.vibrate) navigator.vibrate(8);
+    openShieldPopup(hex);
+  } else {
+    closeShieldPopup();
+  }
 }
 
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   canvas.setPointerCapture(e.pointerId);
   state.cam.targetX = state.cam.targetY = state.cam.targetZoom = null;
-  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  state.cam.wheelZoomTarget = null;
+  state.cam.vx = 0; state.cam.vy = 0;
+
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
 
   if (activePointers.size === 1) {
-    primaryStart = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: state.cam.x, cy: state.cam.y };
-    dragMoved = false;
+    const threshold = e.pointerType === 'touch' ? 13 : 6;
+    const w = s2w(e.clientX, e.clientY);
+    const hex = pixelToHex(w.x, w.y);
+    primaryStart = {
+      id: e.pointerId, x: e.clientX, y: e.clientY,
+      cx: state.cam.x, cy: state.cam.y,
+      threshold, type: e.pointerType, downAt: performance.now()
+    };
+    lastMoveTime = performance.now();
+    lastMoveX = e.clientX; lastMoveY = e.clientY;
+    state.pressedHex = hex;
+    setGestureMode('pressing');
   } else if (activePointers.size === 2) {
-    dragMoved = true;
+    state.pressedHex = null;
+    setGestureMode('pinching');
+    suppressTapUntil = performance.now() + 260;
     const [p1, p2] = Array.from(activePointers.values());
     pinchInitDist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
     pinchInitZoom = state.cam.zoom;
     pinchWorldMid = s2w((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+    showGesturePill('🤏 雙指縮放 ' + Math.round(state.cam.zoom * 100) + '%', true);
   }
 });
 
 canvas.addEventListener('pointermove', e => {
-  const w = s2w(e.clientX, e.clientY), hex = pixelToHex(w.x, w.y);
-  state.hoveredHex = hex;
-  document.getElementById('hoverCoord').textContent = '(' + hex.q + ', ' + hex.r + ')';
+  if (e.pointerType === 'mouse' && state.gestureMode !== 'panning') {
+    const w = s2w(e.clientX, e.clientY), hex = pixelToHex(w.x, w.y);
+    const hk = hexKey(hex.q, hex.r);
+    state.hoveredHex = hex;
+    if (hk !== state.lastHoverKey) {
+      state.lastHoverKey = hk;
+      document.getElementById('hoverCoord').textContent = '(' + hex.q + ', ' + hex.r + ')';
+    }
+  }
 
   if (!activePointers.has(e.pointerId)) return;
-  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
 
   if (activePointers.size === 2 && pinchWorldMid) {
     const [p1, p2] = Array.from(activePointers.values());
@@ -1504,42 +1772,112 @@ canvas.addEventListener('pointermove', e => {
     state.cam.zoom = Math.max(0.38, Math.min(2.1, pinchInitZoom * (dist / pinchInitDist)));
     state.cam.x = midX - pinchWorldMid.x * state.cam.zoom;
     state.cam.y = midY - pinchWorldMid.y * state.cam.zoom;
+    clampCameraSoft();
+    showGesturePill('🤏 雙指縮放 ' + Math.round(state.cam.zoom * 100) + '%', true);
   } else if (activePointers.size === 1 && primaryStart && primaryStart.id === e.pointerId) {
     const dx = e.clientX - primaryStart.x, dy = e.clientY - primaryStart.y;
-    if (Math.hypot(dx, dy) > 8) dragMoved = true;
-    state.cam.x = primaryStart.cx + dx;
-    state.cam.y = primaryStart.cy + dy;
+    const dist = Math.hypot(dx, dy);
+
+    if (state.gestureMode === 'pressing' && dist >= primaryStart.threshold) {
+      state.pressedHex = null;
+      setGestureMode('panning');
+      showGesturePill('✋ 拖曳瀏覽地圖', false);
+    }
+
+    if (state.gestureMode === 'panning') {
+      const now = performance.now();
+      const stepDt = Math.max(0.004, (now - lastMoveTime) / 1000);
+      const instVx = (e.clientX - lastMoveX) / stepDt;
+      const instVy = (e.clientY - lastMoveY) / stepDt;
+      // Exponentially smooth velocity for silky inertia release
+      state.cam.vx = state.cam.vx * 0.55 + instVx * 0.45;
+      state.cam.vy = state.cam.vy * 0.55 + instVy * 0.45;
+      lastMoveTime = now;
+      lastMoveX = e.clientX;
+      lastMoveY = e.clientY;
+
+      state.cam.x = primaryStart.cx + dx;
+      state.cam.y = primaryStart.cy + dy;
+      clampCameraSoft();
+    }
   }
 });
 
 function releasePointer(e) {
-  const wasSingleTap = activePointers.size === 1 && primaryStart && primaryStart.id === e.pointerId && !dragMoved;
+  const now = performance.now();
+  const isTapRelease =
+    activePointers.size === 1 &&
+    state.gestureMode === 'pressing' &&
+    primaryStart && primaryStart.id === e.pointerId &&
+    now > suppressTapUntil;
+  const wasPanning = state.gestureMode === 'panning';
+  const wasPinching = state.gestureMode === 'pinching';
+  const isTouch = e.pointerType === 'touch';
+
   activePointers.delete(e.pointerId);
+  state.pressedHex = null;
+
   if (activePointers.size === 1) {
     const [remId, remPos] = Array.from(activePointers.entries())[0];
-    primaryStart = { id: remId, x: remPos.x, y: remPos.y, cx: state.cam.x, cy: state.cam.y };
+    primaryStart = {
+      id: remId, x: remPos.x, y: remPos.y,
+      cx: state.cam.x, cy: state.cam.y,
+      threshold: remPos.type === 'touch' ? 13 : 6,
+      type: remPos.type, downAt: now
+    };
     pinchWorldMid = null;
+    if (wasPinching) suppressTapUntil = now + 260;
+    setGestureMode('panning');
   } else if (activePointers.size === 0) {
     primaryStart = null;
     pinchWorldMid = null;
+    if (wasPinching) {
+      suppressTapUntil = now + 260;
+      state.cam.vx = 0; state.cam.vy = 0;
+      hideGesturePill(320);
+    } else if (wasPanning) {
+      // Zero velocity if user paused finger before lifting
+      if (now - lastMoveTime > 90) { state.cam.vx = 0; state.cam.vy = 0; }
+      else {
+        const maxV = 1900;
+        const speed = Math.hypot(state.cam.vx, state.cam.vy);
+        if (speed > maxV) { state.cam.vx *= maxV / speed; state.cam.vy *= maxV / speed; }
+      }
+      hideGesturePill(260);
+    }
+    setGestureMode('idle');
   }
-  if (wasSingleTap) handleMapTap(e.clientX, e.clientY);
+
+  if (isTapRelease) handleMapTap(e.clientX, e.clientY, isTouch);
 }
 canvas.addEventListener('pointerup', releasePointer);
 canvas.addEventListener('pointercancel', releasePointer);
 
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  state.cam.targetZoom = null;
-  const f = e.deltaY < 0 ? 1.12 : 0.89, b = s2w(e.clientX, e.clientY);
-  state.cam.zoom = Math.max(0.38, Math.min(2.1, state.cam.zoom * f));
-  state.cam.x = e.clientX - b.x * state.cam.zoom;
-  state.cam.y = e.clientY - b.y * state.cam.zoom;
+  state.cam.targetZoom = null; state.cam.targetX = null; state.cam.targetY = null;
+  state.cam.vx = 0; state.cam.vy = 0;
+  const step = e.deltaY < 0 ? 1.14 : 0.87;
+  const curTarget = state.cam.wheelZoomTarget ?? state.cam.zoom;
+  state.cam.wheelAnchorScreen = { x: e.clientX, y: e.clientY };
+  state.cam.wheelAnchorWorld = s2w(e.clientX, e.clientY);
+  state.cam.wheelZoomTarget = Math.max(0.38, Math.min(2.1, curTarget * step));
+  showGesturePill('🔍 縮放 ' + Math.round(state.cam.wheelZoomTarget * 100) + '%', true, 700);
 }, { passive: false });
 
 window.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeShieldPopup(); cancelTargetingItem(); }
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.key === 'Escape') { closeShieldPopup(); cancelTargetingItem(); return; }
+  if (e.key === '+' || e.key === '=') { zoomBy(1.16); return; }
+  if (e.key === '-' || e.key === '_') { zoomBy(0.86); return; }
+  if (e.key === 'Home' || e.key === 'h' || e.key === 'H') { centerOnHome(true); return; }
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+    pressedKeys.add(e.code);
+  }
 });
+window.addEventListener('keyup', e => { pressedKeys.delete(e.code); });
+window.addEventListener('blur', () => { pressedKeys.clear(); });
 
 // --- Quiz Combat ---
 let quizTimer = null;
@@ -1656,8 +1994,10 @@ function updateRestButtonUI() {
 // --- HUD ---
 function updateHUD() {
   if (!state.user) return;
-  document.getElementById('playerNameText').innerHTML =
-    '<span class="lb-dot" style="background:' + escHtml(state.user.flag_color) + '"></span>' + escHtml(state.user.username);
+  const avatarHtml = state.user.avatar_url
+    ? '<img class="google-avatar" src="' + escHtml(state.user.avatar_url) + '" alt="" referrerpolicy="no-referrer" />'
+    : '<span class="lb-dot" style="background:' + escHtml(state.user.flag_color) + '"></span>';
+  document.getElementById('playerNameText').innerHTML = avatarHtml + escHtml(state.user.username);
 
   let badgesHtml = '';
   if (state.user.role === 'teacher') {
@@ -1666,6 +2006,11 @@ function updateHUD() {
   }
   if (state.user.team_name) {
     badgesHtml += '<span class="team-chip" style="background:' + escHtml(state.user.flag_color) + '">' + escHtml(state.user.team_icon + ' ' + state.user.team_name) + '</span>';
+  }
+  if (state.user.google_bound) {
+    badgesHtml += '<button class="account-chip-btn bound" onclick="openAccountModal()" title="管理 Google 綁定">G 已綁定</button>';
+  } else {
+    badgesHtml += '<button class="account-chip-btn" onclick="openAccountModal()" title="綁定 Google 帳號">🔗 綁定 Google</button>';
   }
   document.getElementById('playerBadges').innerHTML = badgesHtml;
 
@@ -1723,8 +2068,206 @@ function showToast(m) {
   toastT = setTimeout(() => el.classList.remove('show'), 3400);
 }
 
+// --- Google Identity Services & Account Binding ---
+let gsiMode = 'login';
+
+async function initAuthConfig() {
+  try {
+    state.googleConfig = await api('/api/auth/config');
+  } catch {
+    state.googleConfig = { googleEnabled: false, googleClientId: null };
+  }
+  const slot = document.getElementById('googleAuthBtnSlot');
+  const note = document.getElementById('googleAuthDisabledNote');
+  if (state.googleConfig.googleEnabled && state.googleConfig.googleClientId) {
+    note.style.display = 'none';
+    renderGoogleButtonWhenReady(slot, 'login', 'continue_with');
+  } else {
+    slot.innerHTML = '';
+    note.style.display = 'block';
+  }
+}
+
+function renderGoogleButtonWhenReady(container, mode, buttonText = 'continue_with', attempt = 0) {
+  if (!container || !state.googleConfig.googleEnabled || !state.googleConfig.googleClientId) return;
+  if (!window.google?.accounts?.id) {
+    if (attempt < 25) {
+      setTimeout(() => renderGoogleButtonWhenReady(container, mode, buttonText, attempt + 1), 200);
+    } else {
+      container.innerHTML = '<div class="google-status-note">無法載入 Google 登入元件（請檢查網路連線或廣告阻擋器）。</div>';
+    }
+    return;
+  }
+  gsiMode = mode;
+  window.google.accounts.id.initialize({
+    client_id: state.googleConfig.googleClientId,
+    callback: handleGoogleCredentialResponse,
+    ux_mode: 'popup'
+  });
+  container.innerHTML = '';
+  window.google.accounts.id.renderButton(container, {
+    theme: 'filled_blue',
+    size: 'large',
+    shape: 'pill',
+    text: buttonText,
+    width: Math.min(340, Math.max(240, container.clientWidth || 300)),
+    locale: 'zh_TW'
+  });
+}
+
+async function handleGoogleCredentialResponse(response) {
+  const idToken = response?.credential;
+  if (!idToken) return;
+  if (gsiMode === 'bind' && state.token) {
+    try {
+      const res = await api('/api/auth/bind-google', {
+        method: 'POST',
+        body: JSON.stringify({ idToken, roomId: state.roomId })
+      });
+      state.user = res.user;
+      updateHUD();
+      playCaptureFanfare();
+      showToast(res.message);
+      renderAccountModal();
+    } catch (e) {
+      showToast('⚠️ ' + e.message);
+    }
+    return;
+  }
+
+  // Login or Register via Google
+  document.getElementById('authErr').textContent = '';
+  try {
+    const teacherCode = document.getElementById('authTeacherCode')?.value.trim() || '';
+    const customName = document.getElementById('authUser')?.value.trim() || '';
+    const data = await api('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ idToken, roomId: state.roomId, teacherCode, username: customName })
+    });
+    state.token = data.token;
+    state.user = data.user;
+    state.roomId = data.roomId || 'global';
+    localStorage.setItem('hexquiz_token', data.token);
+    localStorage.setItem('hexquiz_room', state.roomId);
+    document.getElementById('authModal').style.display = 'none';
+    await loadWorldAndProfile();
+    centerOnHome(false);
+    playCaptureFanfare();
+    showToast(data.isNew
+      ? ('🎉 透過 Google 建立新王國「' + state.user.username + '」！')
+      : ('🏰 歡迎回來，' + state.user.username + '！'));
+  } catch (e) {
+    document.getElementById('authErr').textContent = e.message;
+  }
+}
+
+function openAccountModal() {
+  if (!state.user) return;
+  closeShieldPopup();
+  document.getElementById('accountModal').style.display = 'flex';
+  renderAccountModal();
+}
+
+function copyOriginUrl() {
+  const origin = window.location.origin;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(origin).then(() => showToast('📋 已複製網域：' + origin));
+  } else {
+    showToast(origin);
+  }
+}
+
+function renderAccountModal() {
+  const u = state.user;
+  if (!u) return;
+  const body = document.getElementById('accountModalBody');
+  const avatarHtml = u.avatar_url
+    ? '<img class="google-avatar-lg" src="' + escHtml(u.avatar_url) + '" alt="" referrerpolicy="no-referrer" />'
+    : '<div style="width:46px;height:46px;border-radius:50%;background:' + escHtml(u.flag_color) + ';border:2px solid #fbbf24;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:20px;">' + escHtml((u.username || '?')[0]) + '</div>';
+
+  const providerLabel = u.auth_provider === 'both' ? '本地密碼 ＋ Google 雙重登入'
+    : (u.auth_provider === 'google' ? 'Google 帳號登入' : '本地帳號密碼');
+
+  let googleSection = '';
+  if (u.google_bound) {
+    googleSection =
+      '<div class="account-card" style="border-color:rgba(96,165,250,0.55);">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">' +
+          '<strong style="color:#93c5fd;">✅ 已綁定 Google 帳號</strong>' +
+          '<button class="mini-btn del" onclick="unbindGoogleAccount()">解除綁定</button>' +
+        '</div>' +
+        '<div style="font-size:13px;color:#e2e8f0;">' + escHtml(u.google_name || '') + '</div>' +
+        '<div style="font-size:12.5px;color:#94a3b8;">' + escHtml(u.google_email || '已連結 Google 身分') + '</div>' +
+      '</div>';
+  } else if (state.googleConfig.googleEnabled) {
+    googleSection =
+      '<div class="account-card">' +
+        '<div style="font-weight:800;font-size:14px;margin-bottom:6px;color:#fde68a;">🔗 綁定 Google 帳號</div>' +
+        '<p style="font-size:12.5px;color:#cbd5e1;margin:0 0 10px;line-height:1.5;">綁定後，你目前的 <strong>領地、金幣、道具與教師權限</strong> 將全部保留，下次換手機或電腦也能直接一鍵 Google 登入！</p>' +
+        '<div id="googleBindBtnSlot" class="google-btn-slot"></div>' +
+      '</div>';
+  } else {
+    googleSection =
+      '<div class="account-card">' +
+        '<div style="font-weight:800;font-size:14px;margin-bottom:6px;color:#fde68a;">🔗 啟用 Google 帳號綁定</div>' +
+        '<div class="google-status-note">' +
+          '後端與前端綁定流程已就緒！管理員只需完成以下設定即可啟用：<br/>' +
+          '1. 前往 Google Cloud Console 建立 <strong>OAuth 2.0 Web 用戶端 ID</strong>。<br/>' +
+          '2. 在「已授權的 JavaScript 來源」加入：<br/>' +
+          '<span class="code-snippet">' + escHtml(window.location.origin) + '</span> ' +
+          '<button class="mini-btn use" style="padding:2px 8px;min-height:24px;margin-left:4px;" onclick="copyOriginUrl()">複製</button><br/>' +
+          '3. 在 Railway 環境變數新增 <span class="code-snippet">GOOGLE_CLIENT_ID</span> 後重啟即可！' +
+        '</div>' +
+      '</div>';
+  }
+
+  body.innerHTML =
+    '<div class="account-card" style="display:flex;align-items:center;gap:12px;">' +
+      avatarHtml +
+      '<div style="min-width:0;">' +
+        '<div style="font-size:16px;font-weight:900;">' + escHtml(u.username) + '</div>' +
+        '<div style="font-size:12px;color:#94a3b8;margin-top:2px;">登入方式：' + providerLabel + '</div>' +
+        '<div style="font-size:12px;color:#4ade80;margin-top:2px;">身分：' + (u.role === 'teacher' ? '👩‍🏫 教師帳號' : '🎮 玩家領主') + '</div>' +
+      '</div>' +
+    '</div>' +
+    googleSection +
+    '<div class="account-card">' +
+      '<div style="font-weight:800;font-size:13.5px;margin-bottom:6px;">🔐 ' + (u.has_password ? '更新本地備援密碼' : '設定本地備援密碼') + '</div>' +
+      '<div style="display:flex;gap:8px;">' +
+        '<input id="newLocalPassInput" type="password" class="text-input" style="margin-bottom:0;" placeholder="輸入新密碼（至少 3 碼）" onkeydown="if(event.key===\'Enter\')submitSetPassword()" />' +
+        '<button class="mini-btn" style="white-space:nowrap;min-height:42px;padding:0 14px;" onclick="submitSetPassword()">儲存</button>' +
+      '</div>' +
+    '</div>';
+
+  if (!u.google_bound && state.googleConfig.googleEnabled) {
+    renderGoogleButtonWhenReady(document.getElementById('googleBindBtnSlot'), 'bind', 'signin_with');
+  }
+}
+
+async function unbindGoogleAccount() {
+  try {
+    const res = await api('/api/auth/unbind-google', { method: 'POST', body: JSON.stringify({ roomId: state.roomId }) });
+    state.user = res.user;
+    updateHUD();
+    showToast(res.message);
+    renderAccountModal();
+  } catch (e) { showToast('⚠️ ' + e.message); }
+}
+
+async function submitSetPassword() {
+  const pw = document.getElementById('newLocalPassInput')?.value || '';
+  try {
+    const res = await api('/api/auth/set-password', { method: 'POST', body: JSON.stringify({ password: pw, roomId: state.roomId }) });
+    state.user = res.user;
+    updateHUD();
+    showToast(res.message);
+    renderAccountModal();
+  } catch (e) { showToast('⚠️ ' + e.message); }
+}
+
 // --- Boot ---
 initSprites();
+initAuthConfig();
 requestAnimationFrame(render);
 
 setInterval(() => {

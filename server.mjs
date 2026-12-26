@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { Server as SocketIOServer } from 'socket.io';
+import { OAuth2Client } from 'google-auth-library';
 import {
-  PORT, JWT_SECRET, TEACHER_CODE, BASE_ENERGY_COST,
+  PORT, JWT_SECRET, TEACHER_CODE, GOOGLE_CLIENT_ID, BASE_ENERGY_COST,
   REST_COOLDOWN_MS, REST_ENERGY_GAIN, DEFAULT_ROOM_ID,
   VALID_TERRAINS, FLAG_PALETTE, TEAMS, ITEM_CATALOG, ITEM_MAP, MISSIONS
 } from './src/config.mjs';
@@ -17,8 +18,31 @@ import {
   getRecentBattleLogs, getTileWithOwner, getRoomTiles, getLeaderboard,
   getCategories, addItemToInventory, getUserInventory, getActiveBuffs,
   incStat, getMissionBundle, ensureStarterPack, ensureMemberInRoom,
-  isFriendlyOwner, findFriendlyNeighbor, parseCsvLine
+  isFriendlyOwner, findFriendlyNeighbor, parseCsvLine, createUniqueUsername
 } from './src/db.mjs';
+
+const googleOAuthClient = GOOGLE_CLIENT_ID ? new OAuth2Client(GOOGLE_CLIENT_ID) : null;
+
+async function verifyGoogleIdToken(idToken) {
+  if (!GOOGLE_CLIENT_ID || !googleOAuthClient) {
+    throw new Error('伺服器尚未設定 GOOGLE_CLIENT_ID，請管理員在環境變數設定後再試。');
+  }
+  const tokenStr = String(idToken || '').trim();
+  if (!tokenStr) throw new Error('缺少 Google 登入憑證');
+  const ticket = await googleOAuthClient.verifyIdToken({
+    idToken: tokenStr,
+    audience: GOOGLE_CLIENT_ID
+  });
+  const payload = ticket.getPayload();
+  if (!payload || !payload.sub) throw new Error('Google 憑證驗證失敗');
+  return {
+    sub: String(payload.sub),
+    email: payload.email ? String(payload.email) : null,
+    emailVerified: Boolean(payload.email_verified),
+    name: payload.name ? String(payload.name) : (payload.given_name ? String(payload.given_name) : 'Google領主'),
+    picture: payload.picture ? String(payload.picture) : null
+  };
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -108,7 +132,13 @@ function getUserPayload(u, roomId = DEFAULT_ROOM_ID) {
     restCooldownLeftMs: restLeft,
     combo: u.combo,
     home_q: member?.home_q ?? 0,
-    home_r: member?.home_r ?? 0
+    home_r: member?.home_r ?? 0,
+    google_bound: Boolean(u.google_sub),
+    google_email: u.google_email || null,
+    google_name: u.google_name || null,
+    avatar_url: u.avatar_url || null,
+    auth_provider: u.auth_provider || 'local',
+    has_password: Boolean(u.password_hash && u.password_hash.includes(':'))
   };
 }
 
@@ -218,6 +248,13 @@ app.get('/health', (req, res) => {
 });
 
 // --- Auth ---
+app.get('/api/auth/config', (req, res) => {
+  res.json({
+    googleEnabled: Boolean(GOOGLE_CLIENT_ID),
+    googleClientId: GOOGLE_CLIENT_ID || null
+  });
+});
+
 app.post('/api/auth/register', (req, res) => {
   try {
     const username = String(req.body.username || '').trim();
@@ -279,7 +316,11 @@ app.post('/api/auth/login', (req, res) => {
   const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
   const targetRoom = db.prepare('SELECT id FROM rooms WHERE id = ?').get(roomId) ? roomId : DEFAULT_ROOM_ID;
   const u = db.prepare('SELECT * FROM users WHERE username = ?').get(String(req.body.username || '').trim());
-  if (!u || !verifyPassword(String(req.body.password || ''), u.password_hash)) {
+  if (!u) return res.status(401).json({ error: '帳號或密碼錯誤' });
+  if (!u.password_hash || !u.password_hash.includes(':')) {
+    return res.status(401).json({ error: '此帳號目前僅使用 Google 登入，請點選下方「使用 Google 帳號登入」按鈕！' });
+  }
+  if (!verifyPassword(String(req.body.password || ''), u.password_hash)) {
     return res.status(401).json({ error: '帳號或密碼錯誤' });
   }
   ensureStarterPack(u.id);
@@ -294,6 +335,140 @@ app.post('/api/auth/login', (req, res) => {
   }
   const token = jwt.sign({ id: u.id, username: u.username }, JWT_SECRET, { expiresIn: '7d' });
   res.json({ token, roomId: targetRoom, user: getUserPayload(u, targetRoom) });
+});
+
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const profile = await verifyGoogleIdToken(req.body.idToken);
+    const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
+    const targetRoom = db.prepare('SELECT id FROM rooms WHERE id = ?').get(roomId) ? roomId : DEFAULT_ROOM_ID;
+    const teacherCode = String(req.body.teacherCode || '').trim();
+
+    let existing = db.prepare('SELECT * FROM users WHERE google_sub = ?').get(profile.sub);
+    if (existing) {
+      db.prepare('UPDATE users SET google_email = ?, google_name = ?, avatar_url = ? WHERE id = ?')
+        .run(profile.email, profile.name, profile.picture, existing.id);
+      if (teacherCode && teacherCode === TEACHER_CODE && existing.role !== 'teacher') {
+        db.prepare('UPDATE users SET role = ? WHERE id = ?').run('teacher', existing.id);
+      }
+      existing = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id);
+      ensureStarterPack(existing.id);
+      const spawnOut = runTx(() => ensureMemberInRoom(targetRoom, existing.id));
+      if (spawnOut.spawnedTiles) {
+        io.to('room:' + targetRoom).emit('tiles:spawn', {
+          roomId: targetRoom,
+          username: existing.username,
+          tiles: spawnOut.spawnedTiles,
+          leaderboard: getLeaderboard(targetRoom)
+        });
+      }
+      const token = jwt.sign({ id: existing.id, username: existing.username }, JWT_SECRET, { expiresIn: '7d' });
+      return res.json({ token, roomId: targetRoom, isNew: false, user: getUserPayload(existing, targetRoom) });
+    }
+
+    let role = 'student';
+    if (teacherCode) {
+      if (teacherCode !== TEACHER_CODE) return res.status(403).json({ error: '教師驗證碼不正確！' });
+      role = 'teacher';
+    }
+    const desiredName = String(req.body.username || '').trim() || profile.name || (profile.email ? profile.email.split('@')[0] : '領主');
+    const flagColor = FLAG_PALETTE[db.prepare('SELECT COUNT(*) AS c FROM users').get().c % FLAG_PALETTE.length];
+
+    const result = runTx(() => {
+      const uniqueUsername = createUniqueUsername(desiredName);
+      const info = db.prepare(`
+        INSERT INTO users (username, password_hash, role, flag_color, energy_updated_at, created_at, google_sub, google_email, google_name, avatar_url, auth_provider)
+        VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, 'google')
+      `).run(uniqueUsername, role, flagColor, Date.now(), Date.now(), profile.sub, profile.email, profile.name, profile.picture);
+      const userId = Number(info.lastInsertRowid);
+      const { member, spawnedTiles } = ensureMemberInRoom(targetRoom, userId);
+      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+      const log = addBattleLog(
+        targetRoom, 'spawn', user.username,
+        member.team_id ? TEAMS[member.team_id].color : user.flag_color,
+        (role === 'teacher' ? '👩‍🏫 教師領主「' : '🏰 新領主「') + user.username + '」透過 Google 帳號建立了 7 格王國！',
+        member.home_q, member.home_r
+      );
+      return { user, spawnedTiles, log };
+    });
+
+    ensureStarterPack(result.user.id);
+    const token = jwt.sign({ id: result.user.id, username: result.user.username }, JWT_SECRET, { expiresIn: '7d' });
+    if (result.spawnedTiles) {
+      io.to('room:' + targetRoom).emit('tiles:spawn', {
+        roomId: targetRoom,
+        username: result.user.username,
+        tiles: result.spawnedTiles,
+        leaderboard: getLeaderboard(targetRoom)
+      });
+    }
+    io.to('room:' + targetRoom).emit('battle:log', result.log);
+    res.json({ token, roomId: targetRoom, isNew: true, user: getUserPayload(result.user, targetRoom) });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Google 登入驗證失敗' });
+  }
+});
+
+app.post('/api/auth/bind-google', auth, async (req, res) => {
+  try {
+    const profile = await verifyGoogleIdToken(req.body.idToken);
+    const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
+    const owner = db.prepare('SELECT id, username FROM users WHERE google_sub = ?').get(profile.sub);
+    if (owner && Number(owner.id) !== Number(req.user.id)) {
+      return res.status(409).json({ error: '此 Google 帳號已綁定至其他領主（「' + owner.username + '」），無法重複綁定！' });
+    }
+    const cur = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    const nextProvider = (cur.password_hash && cur.password_hash.includes(':')) ? 'both' : 'google';
+    db.prepare(`
+      UPDATE users
+      SET google_sub = ?, google_email = ?, google_name = ?, avatar_url = ?, auth_provider = ?
+      WHERE id = ?
+    `).run(profile.sub, profile.email, profile.name, profile.picture, nextProvider, req.user.id);
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    res.json({
+      ok: true,
+      user: getUserPayload(updated, roomId),
+      message: '✅ 已成功綁定 Google 帳號（' + (profile.email || profile.name) + '）！下次可直接一鍵登入！'
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Google 綁定失敗' });
+  }
+});
+
+app.post('/api/auth/unbind-google', auth, (req, res) => {
+  try {
+    const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
+    const cur = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!cur.google_sub) return res.status(400).json({ error: '目前尚未綁定 Google 帳號' });
+    if (!cur.password_hash || !cur.password_hash.includes(':')) {
+      return res.status(400).json({ error: '為避免帳號遺失，請先設定一組本地密碼後再解除 Google 綁定！' });
+    }
+    db.prepare(`
+      UPDATE users
+      SET google_sub = NULL, google_email = NULL, google_name = NULL, avatar_url = NULL, auth_provider = 'local'
+      WHERE id = ?
+    `).run(req.user.id);
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    res.json({ ok: true, user: getUserPayload(updated, roomId), message: '已解除 Google 帳號綁定。' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/set-password', auth, (req, res) => {
+  try {
+    const newPassword = String(req.body.password || '');
+    const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
+    if (newPassword.length < 3) return res.status(400).json({ error: '密碼長度至少需要 3 碼' });
+    const cur = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    const nextProvider = cur.google_sub ? 'both' : 'local';
+    db.prepare('UPDATE users SET password_hash = ?, auth_provider = ? WHERE id = ?')
+      .run(hashPassword(newPassword), nextProvider, req.user.id);
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    res.json({ ok: true, user: getUserPayload(updated, roomId), message: '🔐 本地密碼已設定完成！' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 app.post('/api/auth/elevate-teacher', auth, (req, res) => {
@@ -1089,6 +1264,7 @@ app.post('/api/action/submit', auth, (req, res) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log('\n🚀 HexQuiz MMO v7（多房間／聯盟組隊／限時賽／即時戰報／持久化 DB）已啟動！');
   console.log('💾 資料庫路徑：' + DB_PATH);
+  console.log('🔐 Google 登入／綁定：' + (GOOGLE_CLIENT_ID ? '已啟用' : '尚未設定 GOOGLE_CLIENT_ID（設定環境變數後即自動啟用）'));
   console.log('👩‍🏫 教師驗證碼：' + (process.env.TEACHER_CODE ? '[由環境變數 TEACHER_CODE 設定]' : TEACHER_CODE + '（正式上線請透過環境變數 TEACHER_CODE 修改）'));
   console.log('👉 請用瀏覽器打開：http://localhost:' + PORT + '\n');
 });

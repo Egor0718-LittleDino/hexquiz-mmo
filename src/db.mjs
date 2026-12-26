@@ -187,6 +187,34 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_logs_room_created ON battle_logs(room_id, id DESC);
 `);
 
+// Safe idempotent schema migrations for existing SQLite databases (e.g. Railway /data/hexquiz.db)
+function ensureUserColumns() {
+  const cols = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
+  if (!cols.has('google_sub')) db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT');
+  if (!cols.has('google_email')) db.exec('ALTER TABLE users ADD COLUMN google_email TEXT');
+  if (!cols.has('google_name')) db.exec('ALTER TABLE users ADD COLUMN google_name TEXT');
+  if (!cols.has('avatar_url')) db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT');
+  if (!cols.has('auth_provider')) db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local'");
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL');
+}
+ensureUserColumns();
+
+export function createUniqueUsername(rawBase) {
+  let base = String(rawBase || '領主')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (base.length < 2) base = '領主';
+  if (base.length > 12) base = base.slice(0, 12).trim();
+  if (!db.prepare('SELECT 1 FROM users WHERE username = ?').get(base)) return base;
+  for (let i = 0; i < 30; i++) {
+    const suffix = String(Math.floor(100 + Math.random() * 900));
+    const candidate = base.slice(0, 12) + '#' + suffix;
+    if (!db.prepare('SELECT 1 FROM users WHERE username = ?').get(candidate)) return candidate;
+  }
+  return '領主#' + crypto.randomBytes(2).toString('hex').toUpperCase();
+}
+
 export function runTx(fn) {
   db.exec('BEGIN IMMEDIATE');
   try {

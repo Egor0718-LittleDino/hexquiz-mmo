@@ -71,10 +71,43 @@ canvas#gameCanvas {
   display: block;
   width: 100%;
   height: 100%;
-  cursor: grab;
+  cursor: pointer;
   touch-action: none;
+  will-change: contents;
 }
-canvas#gameCanvas:active { cursor: grabbing; }
+canvas#gameCanvas.is-panning { cursor: grabbing; }
+canvas#gameCanvas.is-pinching { cursor: zoom-in; }
+
+/* --- Live Gesture Mode Indicator Pill --- */
+.gesture-pill {
+  position: fixed;
+  top: calc(var(--topbar-h) + 52px);
+  left: 50%;
+  transform: translate(-50%, -8px) scale(0.94);
+  z-index: 26;
+  pointer-events: none;
+  opacity: 0;
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  white-space: nowrap;
+}
+.gesture-pill.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+.gesture-pill.zoom {
+  border-color: rgba(251, 191, 36, 0.75);
+  color: #fef3c7;
+}
 
 /* --- Top Bar --- */
 .top-bar {
@@ -694,18 +727,22 @@ canvas#minimapCanvas {
 }
 .feed-send-btn:hover { background: var(--color-primary-bright); }
 
-/* --- Shield Popup (Desktop floating + Mobile bottom sheet) --- */
+/* --- Shield Popup (GPU-composited transform positioning + Mobile bottom sheet) --- */
 .shield-popup {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 30;
   width: 260px;
   display: none;
   pointer-events: auto;
-  transform-origin: bottom center;
+  will-change: transform;
+}
+.shield-popup.pop-in .shield-frame {
   animation: shieldPop 0.18s cubic-bezier(0.18, 0.89, 0.32, 1.25);
 }
 @keyframes shieldPop {
-  from { transform: scale(0.82) translateY(14px); opacity: 0; }
+  from { transform: scale(0.84) translateY(12px); opacity: 0; }
   to { transform: scale(1) translateY(0); opacity: 1; }
 }
 .shield-frame {
@@ -1160,6 +1197,93 @@ canvas#minimapCanvas {
 }
 .host-bar.show { display: flex; }
 
+/* --- Google Auth & Account Binding --- */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 12px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+.google-btn-slot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 42px;
+}
+.google-status-note {
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+.google-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid #fbbf24;
+  flex-shrink: 0;
+}
+.google-avatar-lg {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #fbbf24;
+  flex-shrink: 0;
+}
+.account-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  transition: background 0.15s ease;
+}
+.account-chip-btn:hover { background: rgba(245, 158, 11, 0.32); }
+.account-chip-btn.bound {
+  border-color: rgba(96, 165, 250, 0.65);
+  background: rgba(37, 99, 235, 0.24);
+  color: #bfdbfe;
+}
+.account-card {
+  background: #1e293b;
+  border: 1.5px solid var(--color-border);
+  border-radius: 12px;
+  padding: 13px;
+  margin-bottom: 12px;
+}
+.code-snippet {
+  display: inline-block;
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #7dd3fc;
+  user-select: text;
+}
+
 /* --- Responsive: Tablet & Mobile --- */
 @media (max-width: 900px) {
   .brand-text { display: none; }
@@ -1253,7 +1377,7 @@ canvas#minimapCanvas {
     left: 50% !important;
     top: auto !important;
     bottom: calc(72px + env(safe-area-inset-bottom)) !important;
-    transform: translateX(-50%);
+    transform: translateX(-50%) !important;
   }
 
   .form-grid-2 { grid-template-columns: 1fr; }

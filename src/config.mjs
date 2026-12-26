@@ -33,6 +33,7 @@ function loadOrCreateJwtSecret() {
 export const PORT = Number(process.env.PORT || 3000);
 export const JWT_SECRET = loadOrCreateJwtSecret();
 export const TEACHER_CODE = (process.env.TEACHER_CODE || 'TEACHER2026').trim();
+export const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 export const BASE_ENERGY_COST = 10;
 export const ENERGY_REGEN_MS = 5000;
 export const REST_COOLDOWN_MS = 3 * 60 * 1000; // 3 minutes cooldown for free rest boost

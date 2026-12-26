@@ -18,6 +18,7 @@
 | `DATA_DIR` | SQLite 資料庫與金鑰儲存目錄（雲端請掛載持久磁碟） | `./data` |
 | `JWT_SECRET` | JWT 簽章密鑰（未設定時自動生成並保存於 `DATA_DIR/.jwt_secret`） | 自動生成 |
 | `TEACHER_CODE` | 教師註冊／升級驗證碼 | `TEACHER2026` |
+| `GOOGLE_CLIENT_ID` | Google OAuth 2.0 Web 用戶端 ID（設定後自動啟用 Google 登入與帳號綁定） | 未啟用 |
 
 ## 本地啟動方式（需 Node.js 24+）
 ```bash
