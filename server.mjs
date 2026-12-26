@@ -8,8 +8,8 @@ import jwt from 'jsonwebtoken';
 import { Server as SocketIOServer } from 'socket.io';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3000;
-const JWT_SECRET = 'hexquiz_mmo_secret_2026';
+const PORT = Number(process.env.PORT || 3000);
+const JWT_SECRET = process.env.JWT_SECRET || 'hexquiz_mmo_secret_2026';
 const BASE_ENERGY_COST = 10;
 const ENERGY_REGEN_MS = 5000;
 const WORLD_RADIUS = 14;
@@ -749,7 +749,7 @@ app.post('/api/action/submit', auth, (req, res) => {
   } catch (err) { res.status(400).json({ error: err.message }); }
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log('\n🚀 HexQuiz MMO v6（任務簽到＋野生魔物BOSS＋老師題庫CSV後台）已啟動！');
   console.log('👉 請用瀏覽器打開：http://localhost:' + PORT + '\n');
 });
