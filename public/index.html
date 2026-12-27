@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Outfit:wght@500;700;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 
@@ -38,6 +38,11 @@
     <select id="chapterSelect" class="chapter-select" aria-label="選擇答題科目">
       <option value="ALL">全部綜合題庫</option>
     </select>
+    <button id="cleanViewBtn" class="nav-btn" onclick="toggleCleanView()" aria-label="收合或展開所有側欄" title="一鍵收合／展開所有面板（快捷鍵 C）">
+      <svg id="cleanIconHide" class="icon-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+      <svg id="cleanIconShow" class="icon-svg" style="display:none;" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span class="nav-label" id="cleanViewLabel">收合面板</span>
+    </button>
     <button id="adminNavBtn" class="nav-btn" onclick="openAdminModal()" aria-label="老師題庫後台">
       <svg class="icon-svg" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
       <span class="nav-label">題庫後台</span>
@@ -78,8 +83,18 @@
   <button class="target-cancel-btn" onclick="cancelTargetingItem()">取消</button>
 </div>
 
+<!-- Floating Edge Handle to Expand Left Dock when Collapsed -->
+<button id="dockRevealBtn" class="dock-reveal-btn" onclick="toggleDockCollapsed(false)" aria-label="展開左側工具欄" title="展開工具欄">
+  <svg class="icon-svg" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+  <span>工具</span>
+</button>
+
 <!-- Action Rail (Left on Desktop, Bottom Dock on Mobile) -->
-<nav class="action-dock" aria-label="遊戲功能列">
+<nav id="actionDock" class="action-dock" aria-label="遊戲功能列">
+  <button class="dock-btn dock-collapse-btn" onclick="toggleDockCollapsed(true)" aria-label="收回工具欄" title="收回左側欄以免遮擋領土">
+    <span class="dock-icon"><svg class="icon-svg" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></span>
+    <span>收回</span>
+  </button>
   <button class="dock-btn" onclick="openRoomModal()" aria-label="房間大廳">
     <span class="dock-icon"><svg class="icon-svg icon-svg-lg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
     <span>房間大廳</span>
@@ -116,7 +131,7 @@
 <!-- Right Side: Leaderboard -->
 <aside class="right-panels">
   <div id="lbPanel" class="glass-panel lb-panel">
-    <div class="panel-header" onclick="document.getElementById('lbPanel').classList.toggle('collapsed')">
+    <div class="panel-header" onclick="toggleLbCollapsed()">
       <span style="display:flex;align-items:center;gap:6px;">
         <svg class="icon-svg" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
         即時戰況排行
@@ -128,23 +143,29 @@
 </aside>
 
 <!-- Bottom Left: Buffs + Player HUD + Battle Feed / Chat -->
-<section class="bottom-left-stack" aria-label="玩家資訊與即時戰報">
+<section id="bottomLeftStack" class="bottom-left-stack" aria-label="玩家資訊與即時戰報">
   <div id="buffBar" class="buff-bar"></div>
   <div class="hud-and-feed">
-    <div class="glass-panel hud-card">
-      <div class="hud-header">
+    <div id="hudCard" class="glass-panel hud-card">
+      <div class="hud-header" onclick="toggleHudCollapsed()" style="cursor:pointer;" title="點擊收合／展開狀態卡">
         <span id="playerNameText" style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">未登入</span>
-        <span id="comboPill" class="combo-pill" style="display:none;">COMBO x1</span>
+        <span style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+          <span id="hudMiniStats" class="hud-mini-stats"></span>
+          <span id="comboPill" class="combo-pill" style="display:none;">COMBO x1</span>
+          <span id="hudToggleArrow" class="hud-toggle-arrow" aria-hidden="true">▾</span>
+        </span>
       </div>
-      <div id="playerBadges" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px;"></div>
-      <div class="stat-row"><span>體力值</span><span id="energyText">0 / 120</span></div>
-      <div class="energy-bar-bg"><div id="energyBar" class="energy-bar-fill" style="width:0%"></div></div>
-      <div class="stat-row"><span>金幣</span><strong id="goldText" style="color:#fbbf24;">0</strong></div>
-      <div class="stat-row"><span>本房領地</span><strong id="landText" style="color:#4ade80;">0 格</strong></div>
-      <div id="hostControlsBar" class="host-bar">
-        <button class="mini-btn" onclick="triggerRoomBoost()" title="全房回復50體力">⚡ 全房+50</button>
-        <button class="mini-btn gold" onclick="restartCurrentRoom()" title="重新生成地圖並開局">🔄 重開</button>
-        <button id="endRoomBtn" class="mini-btn del" onclick="endCurrentRoom()" title="立即結算比賽">🏁 結算</button>
+      <div class="hud-details">
+        <div id="playerBadges" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px;"></div>
+        <div class="stat-row"><span>體力值</span><span id="energyText">0 / 120</span></div>
+        <div class="energy-bar-bg"><div id="energyBar" class="energy-bar-fill" style="width:0%"></div></div>
+        <div class="stat-row"><span>金幣</span><strong id="goldText" style="color:#fbbf24;">0</strong></div>
+        <div class="stat-row"><span>本房領地</span><strong id="landText" style="color:#4ade80;">0 格</strong></div>
+        <div id="hostControlsBar" class="host-bar">
+          <button class="mini-btn" onclick="triggerRoomBoost()" title="全房回復50體力">⚡ 全房+50</button>
+          <button class="mini-btn gold" onclick="restartCurrentRoom()" title="重新生成地圖並開局">🔄 重開</button>
+          <button id="endRoomBtn" class="mini-btn del" onclick="endCurrentRoom()" title="立即結算比賽">🏁 結算</button>
+        </div>
       </div>
     </div>
 
@@ -395,6 +416,14 @@
   <div class="modal-box" style="max-width:420px;">
     <h2 style="margin:0 0 6px;text-align:center;color:var(--color-accent-bright);font-size:21px;">🏰 進入 HexQuiz 多人大陸</h2>
     <p id="authRoomHint" style="margin:0 0 14px;text-align:center;font-size:12.5px;color:var(--color-muted);">答題佔地 × 聯盟對戰 × 班級限時賽</p>
+
+    <button id="googleLoginBtn" class="google-social-btn" type="button" onclick="startGoogleOAuth('login')">
+      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.5 2.4-7.2 2.4-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
+      <span>使用 Google 帳號登入</span>
+    </button>
+
+    <div class="auth-divider">或使用領主帳密</div>
+
     <div class="tabs-row" style="display:grid;grid-template-columns:1fr 1fr;">
       <button id="tabReg" class="tab-btn active" onclick="setAuthMode('register')">註冊新王國（送 7 格）</button>
       <button id="tabLogin" class="tab-btn" onclick="setAuthMode('login')">老玩家登入</button>
@@ -409,19 +438,14 @@
     </div>
     <div id="authErr" style="color:#f87171;font-size:13px;font-weight:700;margin-bottom:8px;min-height:18px;"></div>
     <button id="authSubmitBtn" class="action-btn btn-primary" onclick="submitAuth()">🚩 建立我的 7 格王國並開戰！</button>
-    <div class="auth-divider">或使用 Google 帳號快速進入</div>
-    <div id="googleAuthBtnSlot" class="google-btn-slot"></div>
-    <div id="googleAuthDisabledNote" class="google-status-note" style="display:none;text-align:center;">
-      管理員設定 <span class="code-snippet">GOOGLE_CLIENT_ID</span> 後即可使用 Google 一鍵登入。
-    </div>
   </div>
 </div>
 
-<!-- Account & Google Binding Modal -->
+<!-- Simple Fish-Style Google Account Binding Modal -->
 <div id="accountModal" class="modal-overlay" onclick="if(event.target===this)this.style.display='none'">
-  <div class="modal-box" style="max-width:480px;">
+  <div class="modal-box" style="max-width:410px;">
     <div class="modal-header">
-      <span class="modal-title">👤 帳號設定 ＆ Google 綁定</span>
+      <span class="modal-title">👤 Google 帳號綁定</span>
       <button class="modal-close-btn" onclick="document.getElementById('accountModal').style.display='none'" aria-label="關閉">✕</button>
     </div>
     <div id="accountModalBody" class="modal-scroll"></div>

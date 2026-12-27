@@ -325,16 +325,63 @@ canvas#gameCanvas.is-pinching { cursor: zoom-in; }
   font-size: 12px;
 }
 
-/* --- Left Action Dock (Desktop) / Bottom Dock (Mobile) --- */
+/* --- Left Action Dock (Desktop) / Bottom Dock (Mobile) — Collapsible! --- */
 .action-dock {
   position: fixed;
   top: calc(var(--topbar-h) + 12px);
   left: 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   z-index: 18;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
 }
+.action-dock.collapsed {
+  transform: translateX(-130%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dock-collapse-btn {
+  min-height: 36px;
+  padding: 4px;
+  flex-direction: row;
+  gap: 4px;
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(30, 41, 59, 0.9);
+  color: #cbd5e1;
+}
+.dock-collapse-btn:hover {
+  transform: none;
+  color: #fff;
+}
+
+.dock-reveal-btn {
+  position: fixed;
+  top: calc(var(--topbar-h) + 14px);
+  left: 0;
+  z-index: 19;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 11px 9px 7px;
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid var(--color-border-gold);
+  border-left: none;
+  border-radius: 0 12px 12px 0;
+  color: var(--color-accent-bright);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+  transition: padding-left 0.15s ease, background 0.15s ease;
+}
+.dock-reveal-btn:hover {
+  padding-left: 12px;
+  background: rgba(30, 41, 59, 0.96);
+}
+.dock-reveal-btn.show { display: inline-flex; }
 
 .dock-btn {
   position: relative;
@@ -576,6 +623,11 @@ canvas#minimapCanvas {
   align-items: flex-start;
   gap: 8px;
   max-width: calc(100vw - 300px);
+  transition: left 0.24s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bottom-left-stack.dock-hidden {
+  left: 12px;
+  max-width: calc(100vw - 220px);
 }
 
 .buff-bar {
@@ -603,6 +655,32 @@ canvas#minimapCanvas {
 .hud-card {
   padding: 12px 14px;
   min-width: 242px;
+  transition: padding 0.18s ease, min-width 0.18s ease;
+}
+.hud-card.collapsed {
+  padding: 8px 12px;
+  min-width: 0;
+}
+.hud-card.collapsed .hud-header {
+  margin-bottom: 0;
+}
+.hud-card.collapsed .hud-details {
+  display: none;
+}
+.hud-mini-stats {
+  display: none;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+.hud-card.collapsed .hud-mini-stats {
+  display: inline;
+}
+.hud-toggle-arrow {
+  font-size: 12px;
+  color: var(--color-muted);
+  margin-left: 2px;
 }
 .hud-header {
   display: flex;
@@ -1197,7 +1275,32 @@ canvas#minimapCanvas {
 }
 .host-bar.show { display: flex; }
 
-/* --- Google Auth & Account Binding --- */
+/* --- Google Auth & Account Binding (Fish-style clean button) --- */
+.google-social-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: #ffffff;
+  color: #1f2937;
+  font-size: 15px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.google-social-btn:hover {
+  background: #f8fafc;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.google-social-btn:active { transform: translateY(1px); }
+.google-social-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
 .auth-divider {
   display: flex;
   align-items: center;
@@ -1310,7 +1413,7 @@ canvas#minimapCanvas {
   }
   .lb-panel { width: 178px; }
 
-  /* Bottom horizontal action dock on mobile */
+  /* Bottom horizontal action dock on mobile — collapsible! */
   .action-dock {
     top: auto;
     bottom: calc(8px + env(safe-area-inset-bottom));
@@ -1326,7 +1429,26 @@ canvas#minimapCanvas {
     gap: 6px;
     scrollbar-width: none;
   }
+  .action-dock.collapsed {
+    transform: translateY(140%);
+  }
   .action-dock::-webkit-scrollbar { display: none; }
+  .dock-collapse-btn {
+    flex-direction: column;
+    min-width: 52px;
+    min-height: 48px;
+    padding: 5px 6px;
+  }
+  .dock-reveal-btn {
+    top: auto;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    border: 1.5px solid var(--color-border-gold);
+    border-radius: 999px;
+    padding: 8px 16px;
+  }
+  .dock-reveal-btn:hover { padding-left: 16px; }
   .dock-btn {
     flex: 0 0 auto;
     width: auto;
@@ -1343,6 +1465,10 @@ canvas#minimapCanvas {
     right: 60px;
     bottom: calc(74px + env(safe-area-inset-bottom));
     max-width: none;
+  }
+  .bottom-left-stack.dock-hidden {
+    left: 8px;
+    bottom: calc(52px + env(safe-area-inset-bottom));
   }
   .hud-and-feed {
     flex-direction: column-reverse;

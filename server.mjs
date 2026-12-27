@@ -7,7 +7,7 @@ import jwt from 'jsonwebtoken';
 import { Server as SocketIOServer } from 'socket.io';
 import { OAuth2Client } from 'google-auth-library';
 import {
-  PORT, JWT_SECRET, TEACHER_CODE, GOOGLE_CLIENT_ID, BASE_ENERGY_COST,
+  PORT, JWT_SECRET, TEACHER_CODE, SUPABASE_URL, SUPABASE_ANON_KEY, GOOGLE_CLIENT_ID, BASE_ENERGY_COST,
   REST_COOLDOWN_MS, REST_ENERGY_GAIN, DEFAULT_ROOM_ID,
   VALID_TERRAINS, FLAG_PALETTE, TEAMS, ITEM_CATALOG, ITEM_MAP, MISSIONS
 } from './src/config.mjs';
@@ -23,25 +23,54 @@ import {
 
 const googleOAuthClient = GOOGLE_CLIENT_ID ? new OAuth2Client(GOOGLE_CLIENT_ID) : null;
 
-async function verifyGoogleIdToken(idToken) {
-  if (!GOOGLE_CLIENT_ID || !googleOAuthClient) {
-    throw new Error('伺服器尚未設定 GOOGLE_CLIENT_ID，請管理員在環境變數設定後再試。');
+async function verifyExternalGoogleAuth({ accessToken, idToken }) {
+  // Primary path (identical to 魚堡 / goldeeeefish): verify Supabase Auth access_token
+  const sbToken = String(accessToken || '').trim();
+  if (sbToken && SUPABASE_URL && SUPABASE_ANON_KEY) {
+    const resp = await fetch(SUPABASE_URL + '/auth/v1/user', {
+      headers: {
+        Authorization: 'Bearer ' + sbToken,
+        apikey: SUPABASE_ANON_KEY
+      }
+    });
+    if (!resp.ok) {
+      throw new Error('Google 登入憑證無效或已過期，請重新登入');
+    }
+    const data = await resp.json();
+    if (!data || !data.id) throw new Error('無法取得 Google 帳號資料');
+    const meta = data.user_metadata || {};
+    const googleIdentity = Array.isArray(data.identities)
+      ? data.identities.find(i => i.provider === 'google')
+      : null;
+    const sub = googleIdentity?.id
+      ? ('sb:' + data.id)
+      : ('sb:' + data.id);
+    return {
+      sub,
+      email: data.email ? String(data.email) : (meta.email ? String(meta.email) : null),
+      name: String(meta.full_name || meta.name || (data.email ? data.email.split('@')[0] : 'Google領主')),
+      picture: meta.avatar_url ? String(meta.avatar_url) : (meta.picture ? String(meta.picture) : null)
+    };
   }
+
+  // Optional fallback: direct Google Identity Services ID token
   const tokenStr = String(idToken || '').trim();
-  if (!tokenStr) throw new Error('缺少 Google 登入憑證');
-  const ticket = await googleOAuthClient.verifyIdToken({
-    idToken: tokenStr,
-    audience: GOOGLE_CLIENT_ID
-  });
-  const payload = ticket.getPayload();
-  if (!payload || !payload.sub) throw new Error('Google 憑證驗證失敗');
-  return {
-    sub: String(payload.sub),
-    email: payload.email ? String(payload.email) : null,
-    emailVerified: Boolean(payload.email_verified),
-    name: payload.name ? String(payload.name) : (payload.given_name ? String(payload.given_name) : 'Google領主'),
-    picture: payload.picture ? String(payload.picture) : null
-  };
+  if (tokenStr && GOOGLE_CLIENT_ID && googleOAuthClient) {
+    const ticket = await googleOAuthClient.verifyIdToken({
+      idToken: tokenStr,
+      audience: GOOGLE_CLIENT_ID
+    });
+    const payload = ticket.getPayload();
+    if (!payload || !payload.sub) throw new Error('Google 憑證驗證失敗');
+    return {
+      sub: String(payload.sub),
+      email: payload.email ? String(payload.email) : null,
+      name: payload.name ? String(payload.name) : (payload.given_name ? String(payload.given_name) : 'Google領主'),
+      picture: payload.picture ? String(payload.picture) : null
+    };
+  }
+
+  throw new Error('缺少 Google 登入憑證');
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -250,8 +279,9 @@ app.get('/health', (req, res) => {
 // --- Auth ---
 app.get('/api/auth/config', (req, res) => {
   res.json({
-    googleEnabled: Boolean(GOOGLE_CLIENT_ID),
-    googleClientId: GOOGLE_CLIENT_ID || null
+    googleEnabled: Boolean((SUPABASE_URL && SUPABASE_ANON_KEY) || GOOGLE_CLIENT_ID),
+    supabaseUrl: SUPABASE_URL || null,
+    supabaseAnonKey: SUPABASE_ANON_KEY || null
   });
 });
 
@@ -339,7 +369,7 @@ app.post('/api/auth/login', (req, res) => {
 
 app.post('/api/auth/google', async (req, res) => {
   try {
-    const profile = await verifyGoogleIdToken(req.body.idToken);
+    const profile = await verifyExternalGoogleAuth({ accessToken: req.body.accessToken, idToken: req.body.idToken });
     const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
     const targetRoom = db.prepare('SELECT id FROM rooms WHERE id = ?').get(roomId) ? roomId : DEFAULT_ROOM_ID;
     const teacherCode = String(req.body.teacherCode || '').trim();
@@ -411,7 +441,7 @@ app.post('/api/auth/google', async (req, res) => {
 
 app.post('/api/auth/bind-google', auth, async (req, res) => {
   try {
-    const profile = await verifyGoogleIdToken(req.body.idToken);
+    const profile = await verifyExternalGoogleAuth({ accessToken: req.body.accessToken, idToken: req.body.idToken });
     const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
     const owner = db.prepare('SELECT id, username FROM users WHERE google_sub = ?').get(profile.sub);
     if (owner && Number(owner.id) !== Number(req.user.id)) {
@@ -1264,7 +1294,7 @@ app.post('/api/action/submit', auth, (req, res) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log('\n🚀 HexQuiz MMO v7（多房間／聯盟組隊／限時賽／即時戰報／持久化 DB）已啟動！');
   console.log('💾 資料庫路徑：' + DB_PATH);
-  console.log('🔐 Google 登入／綁定：' + (GOOGLE_CLIENT_ID ? '已啟用' : '尚未設定 GOOGLE_CLIENT_ID（設定環境變數後即自動啟用）'));
+  console.log('🔐 Google 登入／綁定：' + (SUPABASE_URL ? '已啟用（Supabase OAuth，與魚堡同源）' : '未設定'));
   console.log('👩‍🏫 教師驗證碼：' + (process.env.TEACHER_CODE ? '[由環境變數 TEACHER_CODE 設定]' : TEACHER_CODE + '（正式上線請透過環境變數 TEACHER_CODE 修改）'));
   console.log('👉 請用瀏覽器打開：http://localhost:' + PORT + '\n');
 });

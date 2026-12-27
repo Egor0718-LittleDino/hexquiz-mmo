@@ -33,6 +33,8 @@ function loadOrCreateJwtSecret() {
 export const PORT = Number(process.env.PORT || 3000);
 export const JWT_SECRET = loadOrCreateJwtSecret();
 export const TEACHER_CODE = (process.env.TEACHER_CODE || 'TEACHER2026').trim();
+export const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://pcarafriddjfkzkxrvhw.supabase.co').trim().replace(/\/+$/, '');
+export const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || 'sb_publishable_pAtFJy33FOU21E3jnNAKOA_Oj1QmaUo').trim();
 export const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 export const BASE_ENERGY_COST = 10;
 export const ENERGY_REGEN_MS = 5000;

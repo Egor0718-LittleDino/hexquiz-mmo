@@ -1872,6 +1872,7 @@ window.addEventListener('keydown', e => {
   if (e.key === '+' || e.key === '=') { zoomBy(1.16); return; }
   if (e.key === '-' || e.key === '_') { zoomBy(0.86); return; }
   if (e.key === 'Home' || e.key === 'h' || e.key === 'H') { centerOnHome(true); return; }
+  if (e.key === 'c' || e.key === 'C') { toggleCleanView(); return; }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
     pressedKeys.add(e.code);
   }
@@ -2019,6 +2020,8 @@ function updateHUD() {
   document.getElementById('goldText').textContent = state.user.gold;
   let mine = 0; state.tiles.forEach(t => { if (t.owner_id === Number(state.user.id)) mine++; });
   document.getElementById('landText').textContent = mine + ' 格';
+  const miniEl = document.getElementById('hudMiniStats');
+  if (miniEl) miniEl.textContent = '⚡' + state.user.energy + ' · 🪙' + state.user.gold + ' · 🚩' + mine;
 
   const canManage = state.user.role === 'teacher' || (state.room && Number(state.room.host_user_id) === Number(state.user.id));
   document.getElementById('hostControlsBar').classList.toggle('show', !!canManage);
@@ -2068,96 +2071,217 @@ function showToast(m) {
   toastT = setTimeout(() => el.classList.remove('show'), 3400);
 }
 
-// --- Google Identity Services & Account Binding ---
-let gsiMode = 'login';
+// --- Collapsible Sidebars & Clean Map Mode ---
+const UI_PREFS_KEY = 'hexquiz_ui_prefs_v1';
+let uiPrefs = { dockCollapsed: false, hudCollapsed: false, lbCollapsed: window.innerWidth <= 680 };
+try {
+  const saved = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || 'null');
+  if (saved && typeof saved === 'object') uiPrefs = { ...uiPrefs, ...saved };
+} catch {}
+
+function saveUiPrefs() {
+  try { localStorage.setItem(UI_PREFS_KEY, JSON.stringify(uiPrefs)); } catch {}
+}
+
+function applySidebarPrefs() {
+  const dock = document.getElementById('actionDock');
+  const reveal = document.getElementById('dockRevealBtn');
+  const stack = document.getElementById('bottomLeftStack');
+  const hud = document.getElementById('hudCard');
+  const arrow = document.getElementById('hudToggleArrow');
+  const lb = document.getElementById('lbPanel');
+
+  if (dock) dock.classList.toggle('collapsed', !!uiPrefs.dockCollapsed);
+  if (reveal) reveal.classList.toggle('show', !!uiPrefs.dockCollapsed);
+  if (stack) stack.classList.toggle('dock-hidden', !!uiPrefs.dockCollapsed);
+  if (hud) hud.classList.toggle('collapsed', !!uiPrefs.hudCollapsed);
+  if (arrow) arrow.textContent = uiPrefs.hudCollapsed ? '▴' : '▾';
+  if (lb) lb.classList.toggle('collapsed', !!uiPrefs.lbCollapsed);
+
+  const allHidden = !!(uiPrefs.dockCollapsed && uiPrefs.hudCollapsed && uiPrefs.lbCollapsed);
+  const lbl = document.getElementById('cleanViewLabel');
+  const icH = document.getElementById('cleanIconHide');
+  const icS = document.getElementById('cleanIconShow');
+  if (lbl) lbl.textContent = allHidden ? '展開面板' : '收合面板';
+  if (icH) icH.style.display = allHidden ? 'none' : 'block';
+  if (icS) icS.style.display = allHidden ? 'block' : 'none';
+}
+
+function toggleDockCollapsed(forceVal) {
+  uiPrefs.dockCollapsed = typeof forceVal === 'boolean' ? forceVal : !uiPrefs.dockCollapsed;
+  saveUiPrefs();
+  applySidebarPrefs();
+}
+
+function toggleHudCollapsed(forceVal) {
+  uiPrefs.hudCollapsed = typeof forceVal === 'boolean' ? forceVal : !uiPrefs.hudCollapsed;
+  saveUiPrefs();
+  applySidebarPrefs();
+}
+
+function toggleLbCollapsed(forceVal) {
+  uiPrefs.lbCollapsed = typeof forceVal === 'boolean' ? forceVal : !uiPrefs.lbCollapsed;
+  saveUiPrefs();
+  applySidebarPrefs();
+}
+
+function toggleCleanView() {
+  const allHidden = !!(uiPrefs.dockCollapsed && uiPrefs.hudCollapsed && uiPrefs.lbCollapsed);
+  const nextCollapse = !allHidden;
+  uiPrefs.dockCollapsed = nextCollapse;
+  uiPrefs.hudCollapsed = nextCollapse;
+  uiPrefs.lbCollapsed = nextCollapse;
+  document.getElementById('feedPanel')?.classList.add('collapsed');
+  const ft = document.getElementById('feedToggleIcon');
+  if (ft) ft.textContent = '▴';
+  state.minimapVisible = !nextCollapse && window.innerWidth > 680;
+  const mm = document.getElementById('minimapCard');
+  if (mm) {
+    mm.classList.toggle('mobile-hidden', !state.minimapVisible);
+    mm.style.display = state.minimapVisible ? 'block' : 'none';
+  }
+  saveUiPrefs();
+  applySidebarPrefs();
+  showToast(nextCollapse ? '🗺️ 已收起側欄（按 C 或頂部按鈕隨時展開）' : '📋 已展開操作面板');
+}
+
+// --- Fish-Style Simple Supabase Google OAuth Sign-In & Binding ---
+const OAUTH_INTENT_KEY = 'hexquiz_oauth_intent';
+let sbClient = null;
+
+function readOAuthCallbackError() {
+  const q = new URLSearchParams(window.location.search);
+  const h = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  return q.get('error_description') || h.get('error_description') || q.get('error') || h.get('error') || null;
+}
 
 async function initAuthConfig() {
   try {
     state.googleConfig = await api('/api/auth/config');
   } catch {
-    state.googleConfig = { googleEnabled: false, googleClientId: null };
+    state.googleConfig = { googleEnabled: false, supabaseUrl: null, supabaseAnonKey: null };
   }
-  const slot = document.getElementById('googleAuthBtnSlot');
-  const note = document.getElementById('googleAuthDisabledNote');
-  if (state.googleConfig.googleEnabled && state.googleConfig.googleClientId) {
-    note.style.display = 'none';
-    renderGoogleButtonWhenReady(slot, 'login', 'continue_with');
-  } else {
-    slot.innerHTML = '';
-    note.style.display = 'block';
+  const btn = document.getElementById('googleLoginBtn');
+  if (state.googleConfig.supabaseUrl && state.googleConfig.supabaseAnonKey && window.supabase?.createClient) {
+    sbClient = window.supabase.createClient(state.googleConfig.supabaseUrl, state.googleConfig.supabaseAnonKey, {
+      auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: false, detectSessionInUrl: true }
+    });
+    if (btn) btn.style.display = 'inline-flex';
+  } else if (btn) {
+    btn.style.display = 'none';
   }
 }
 
-function renderGoogleButtonWhenReady(container, mode, buttonText = 'continue_with', attempt = 0) {
-  if (!container || !state.googleConfig.googleEnabled || !state.googleConfig.googleClientId) return;
-  if (!window.google?.accounts?.id) {
-    if (attempt < 25) {
-      setTimeout(() => renderGoogleButtonWhenReady(container, mode, buttonText, attempt + 1), 200);
-    } else {
-      container.innerHTML = '<div class="google-status-note">無法載入 Google 登入元件（請檢查網路連線或廣告阻擋器）。</div>';
-    }
+async function startGoogleOAuth(intent = 'login') {
+  if (!sbClient) {
+    showToast('⚠️ Google 登入模組尚未就緒，請重新整理頁面');
     return;
   }
-  gsiMode = mode;
-  window.google.accounts.id.initialize({
-    client_id: state.googleConfig.googleClientId,
-    callback: handleGoogleCredentialResponse,
-    ux_mode: 'popup'
-  });
-  container.innerHTML = '';
-  window.google.accounts.id.renderButton(container, {
-    theme: 'filled_blue',
-    size: 'large',
-    shape: 'pill',
-    text: buttonText,
-    width: Math.min(340, Math.max(240, container.clientWidth || 300)),
-    locale: 'zh_TW'
-  });
-}
-
-async function handleGoogleCredentialResponse(response) {
-  const idToken = response?.credential;
-  if (!idToken) return;
-  if (gsiMode === 'bind' && state.token) {
-    try {
-      const res = await api('/api/auth/bind-google', {
-        method: 'POST',
-        body: JSON.stringify({ idToken, roomId: state.roomId })
-      });
-      state.user = res.user;
-      updateHUD();
-      playCaptureFanfare();
-      showToast(res.message);
-      renderAccountModal();
-    } catch (e) {
-      showToast('⚠️ ' + e.message);
-    }
-    return;
-  }
-
-  // Login or Register via Google
-  document.getElementById('authErr').textContent = '';
   try {
     const teacherCode = document.getElementById('authTeacherCode')?.value.trim() || '';
     const customName = document.getElementById('authUser')?.value.trim() || '';
-    const data = await api('/api/auth/google', {
-      method: 'POST',
-      body: JSON.stringify({ idToken, roomId: state.roomId, teacherCode, username: customName })
+    localStorage.setItem(OAUTH_INTENT_KEY, JSON.stringify({
+      intent,
+      roomId: state.roomId,
+      teacherCode,
+      customName,
+      ts: Date.now()
+    }));
+    const redirectTo = window.location.origin + window.location.pathname;
+    const { error } = await sbClient.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo }
     });
-    state.token = data.token;
-    state.user = data.user;
-    state.roomId = data.roomId || 'global';
-    localStorage.setItem('hexquiz_token', data.token);
-    localStorage.setItem('hexquiz_room', state.roomId);
-    document.getElementById('authModal').style.display = 'none';
-    await loadWorldAndProfile();
-    centerOnHome(false);
-    playCaptureFanfare();
-    showToast(data.isNew
-      ? ('🎉 透過 Google 建立新王國「' + state.user.username + '」！')
-      : ('🏰 歡迎回來，' + state.user.username + '！'));
+    if (error) throw error;
   } catch (e) {
-    document.getElementById('authErr').textContent = e.message;
+    localStorage.removeItem(OAUTH_INTENT_KEY);
+    const msg = 'Google 登入失敗：' + (e.message || e);
+    const errEl = document.getElementById('authErr');
+    if (errEl) errEl.textContent = msg;
+    showToast('⚠️ ' + msg);
+  }
+}
+
+async function handleSupabaseOAuthReturn() {
+  const oauthErr = readOAuthCallbackError();
+  if (oauthErr) {
+    localStorage.removeItem(OAUTH_INTENT_KEY);
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('error');
+    cleanUrl.searchParams.delete('error_description');
+    cleanUrl.hash = '';
+    window.history.replaceState({}, '', cleanUrl.toString());
+    showToast('⚠️ Google 登入失敗：' + oauthErr);
+    return false;
+  }
+
+  const hasOAuthCode = new URLSearchParams(window.location.search).has('code') || window.location.hash.includes('access_token=');
+  let pending = null;
+  try { pending = JSON.parse(localStorage.getItem(OAUTH_INTENT_KEY) || 'null'); } catch {}
+  if (pending && Date.now() - pending.ts > 10 * 60 * 1000) {
+    localStorage.removeItem(OAUTH_INTENT_KEY);
+    pending = null;
+  }
+  if (!sbClient || (!hasOAuthCode && !pending)) return false;
+
+  const { data, error } = await sbClient.auth.getSession();
+  const accessToken = data?.session?.access_token;
+  if (error || !accessToken) {
+    if (hasOAuthCode) localStorage.removeItem(OAUTH_INTENT_KEY);
+    return false;
+  }
+
+  // Strip ?code= from URL cleanly
+  const cleanUrl = new URL(window.location.href);
+  cleanUrl.searchParams.delete('code');
+  cleanUrl.hash = '';
+  window.history.replaceState({}, '', cleanUrl.toString());
+  localStorage.removeItem(OAUTH_INTENT_KEY);
+
+  const intent = pending?.intent || (state.token ? 'bind' : 'login');
+  const targetRoom = pending?.roomId || state.roomId || 'global';
+
+  try {
+    if (intent === 'bind' && state.token) {
+      const res = await api('/api/auth/bind-google', {
+        method: 'POST',
+        body: JSON.stringify({ accessToken, roomId: targetRoom })
+      });
+      state.user = res.user;
+      await sbClient.auth.signOut().catch(() => {});
+      showToast(res.message);
+      return 'bound';
+    } else {
+      const res = await api('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({
+          accessToken,
+          roomId: targetRoom,
+          teacherCode: pending?.teacherCode || '',
+          username: pending?.customName || ''
+        })
+      });
+      state.token = res.token;
+      state.user = res.user;
+      state.roomId = res.roomId || 'global';
+      localStorage.setItem('hexquiz_token', res.token);
+      localStorage.setItem('hexquiz_room', state.roomId);
+      await sbClient.auth.signOut().catch(() => {});
+      document.getElementById('authModal').style.display = 'none';
+      await loadWorldAndProfile();
+      centerOnHome(false);
+      playCaptureFanfare();
+      showToast(res.isNew
+        ? ('🎉 已用 Google 帳號建立王國「' + state.user.username + '」！')
+        : ('🏰 歡迎回來，' + state.user.username + '！'));
+      return 'logged_in';
+    }
+  } catch (e) {
+    await sbClient.auth.signOut().catch(() => {});
+    const errEl = document.getElementById('authErr');
+    if (errEl) errEl.textContent = e.message;
+    showToast('⚠️ ' + e.message);
+    return false;
   }
 }
 
@@ -2168,15 +2292,6 @@ function openAccountModal() {
   renderAccountModal();
 }
 
-function copyOriginUrl() {
-  const origin = window.location.origin;
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(origin).then(() => showToast('📋 已複製網域：' + origin));
-  } else {
-    showToast(origin);
-  }
-}
-
 function renderAccountModal() {
   const u = state.user;
   if (!u) return;
@@ -2185,39 +2300,25 @@ function renderAccountModal() {
     ? '<img class="google-avatar-lg" src="' + escHtml(u.avatar_url) + '" alt="" referrerpolicy="no-referrer" />'
     : '<div style="width:46px;height:46px;border-radius:50%;background:' + escHtml(u.flag_color) + ';border:2px solid #fbbf24;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:20px;">' + escHtml((u.username || '?')[0]) + '</div>';
 
-  const providerLabel = u.auth_provider === 'both' ? '本地密碼 ＋ Google 雙重登入'
-    : (u.auth_provider === 'google' ? 'Google 帳號登入' : '本地帳號密碼');
+  const googleSvg = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.5 2.4-7.2 2.4-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>';
 
   let googleSection = '';
   if (u.google_bound) {
     googleSection =
-      '<div class="account-card" style="border-color:rgba(96,165,250,0.55);">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">' +
+      '<div class="account-card" style="border-color:rgba(96,165,250,0.55);margin-bottom:0;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
           '<strong style="color:#93c5fd;">✅ 已綁定 Google 帳號</strong>' +
-          '<button class="mini-btn del" onclick="unbindGoogleAccount()">解除綁定</button>' +
+          (u.has_password ? '<button class="mini-btn del" onclick="unbindGoogleAccount()">解除綁定</button>' : '') +
         '</div>' +
-        '<div style="font-size:13px;color:#e2e8f0;">' + escHtml(u.google_name || '') + '</div>' +
-        '<div style="font-size:12.5px;color:#94a3b8;">' + escHtml(u.google_email || '已連結 Google 身分') + '</div>' +
-      '</div>';
-  } else if (state.googleConfig.googleEnabled) {
-    googleSection =
-      '<div class="account-card">' +
-        '<div style="font-weight:800;font-size:14px;margin-bottom:6px;color:#fde68a;">🔗 綁定 Google 帳號</div>' +
-        '<p style="font-size:12.5px;color:#cbd5e1;margin:0 0 10px;line-height:1.5;">綁定後，你目前的 <strong>領地、金幣、道具與教師權限</strong> 將全部保留，下次換手機或電腦也能直接一鍵 Google 登入！</p>' +
-        '<div id="googleBindBtnSlot" class="google-btn-slot"></div>' +
+        '<div style="font-size:13.5px;color:#f8fafc;font-weight:700;">' + escHtml(u.google_name || '') + '</div>' +
+        '<div style="font-size:12.5px;color:#94a3b8;margin-top:2px;">' + escHtml(u.google_email || '已連結 Google 身分') + '</div>' +
+        '<div style="font-size:12px;color:#86efac;margin-top:8px;">下次換裝置點「使用 Google 帳號登入」即可自動接續所有領地與進度！</div>' +
       '</div>';
   } else {
     googleSection =
-      '<div class="account-card">' +
-        '<div style="font-weight:800;font-size:14px;margin-bottom:6px;color:#fde68a;">🔗 啟用 Google 帳號綁定</div>' +
-        '<div class="google-status-note">' +
-          '後端與前端綁定流程已就緒！管理員只需完成以下設定即可啟用：<br/>' +
-          '1. 前往 Google Cloud Console 建立 <strong>OAuth 2.0 Web 用戶端 ID</strong>。<br/>' +
-          '2. 在「已授權的 JavaScript 來源」加入：<br/>' +
-          '<span class="code-snippet">' + escHtml(window.location.origin) + '</span> ' +
-          '<button class="mini-btn use" style="padding:2px 8px;min-height:24px;margin-left:4px;" onclick="copyOriginUrl()">複製</button><br/>' +
-          '3. 在 Railway 環境變數新增 <span class="code-snippet">GOOGLE_CLIENT_ID</span> 後重啟即可！' +
-        '</div>' +
+      '<div class="account-card" style="margin-bottom:0;">' +
+        '<p style="font-size:13px;color:#cbd5e1;margin:0 0 12px;line-height:1.55;">一鍵綁定 Google 帳號後，你目前的<strong>領地、金幣、道具與權限</strong>都會完整保留，之後換手機或電腦也能直接登入。</p>' +
+        '<button class="google-social-btn" type="button" onclick="startGoogleOAuth(\'bind\')">' + googleSvg + '<span>綁定 Google 帳號</span></button>' +
       '</div>';
   }
 
@@ -2226,22 +2327,10 @@ function renderAccountModal() {
       avatarHtml +
       '<div style="min-width:0;">' +
         '<div style="font-size:16px;font-weight:900;">' + escHtml(u.username) + '</div>' +
-        '<div style="font-size:12px;color:#94a3b8;margin-top:2px;">登入方式：' + providerLabel + '</div>' +
-        '<div style="font-size:12px;color:#4ade80;margin-top:2px;">身分：' + (u.role === 'teacher' ? '👩‍🏫 教師帳號' : '🎮 玩家領主') + '</div>' +
+        '<div style="font-size:12px;color:#4ade80;margin-top:2px;">' + (u.role === 'teacher' ? '👩‍🏫 教師帳號' : '🎮 玩家領主') + '</div>' +
       '</div>' +
     '</div>' +
-    googleSection +
-    '<div class="account-card">' +
-      '<div style="font-weight:800;font-size:13.5px;margin-bottom:6px;">🔐 ' + (u.has_password ? '更新本地備援密碼' : '設定本地備援密碼') + '</div>' +
-      '<div style="display:flex;gap:8px;">' +
-        '<input id="newLocalPassInput" type="password" class="text-input" style="margin-bottom:0;" placeholder="輸入新密碼（至少 3 碼）" onkeydown="if(event.key===\'Enter\')submitSetPassword()" />' +
-        '<button class="mini-btn" style="white-space:nowrap;min-height:42px;padding:0 14px;" onclick="submitSetPassword()">儲存</button>' +
-      '</div>' +
-    '</div>';
-
-  if (!u.google_bound && state.googleConfig.googleEnabled) {
-    renderGoogleButtonWhenReady(document.getElementById('googleBindBtnSlot'), 'bind', 'signin_with');
-  }
+    googleSection;
 }
 
 async function unbindGoogleAccount() {
@@ -2254,20 +2343,9 @@ async function unbindGoogleAccount() {
   } catch (e) { showToast('⚠️ ' + e.message); }
 }
 
-async function submitSetPassword() {
-  const pw = document.getElementById('newLocalPassInput')?.value || '';
-  try {
-    const res = await api('/api/auth/set-password', { method: 'POST', body: JSON.stringify({ password: pw, roomId: state.roomId }) });
-    state.user = res.user;
-    updateHUD();
-    showToast(res.message);
-    renderAccountModal();
-  } catch (e) { showToast('⚠️ ' + e.message); }
-}
-
 // --- Boot ---
 initSprites();
-initAuthConfig();
+applySidebarPrefs();
 requestAnimationFrame(render);
 
 setInterval(() => {
@@ -2289,6 +2367,9 @@ setInterval(async () => {
 }, 5000);
 
 (async () => {
+  await initAuthConfig();
+  const oauthOutcome = await handleSupabaseOAuthReturn();
+  if (oauthOutcome === 'logged_in') return;
   if (state.token) {
     try {
       document.getElementById('authModal').style.display = 'none';
