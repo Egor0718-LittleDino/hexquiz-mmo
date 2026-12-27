@@ -188,16 +188,24 @@ db.exec(`
 `);
 
 // Safe idempotent schema migrations for existing SQLite databases (e.g. Railway /data/hexquiz.db)
-function ensureUserColumns() {
-  const cols = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
-  if (!cols.has('google_sub')) db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT');
-  if (!cols.has('google_email')) db.exec('ALTER TABLE users ADD COLUMN google_email TEXT');
-  if (!cols.has('google_name')) db.exec('ALTER TABLE users ADD COLUMN google_name TEXT');
-  if (!cols.has('avatar_url')) db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT');
-  if (!cols.has('auth_provider')) db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local'");
+function ensureSchemaMigrations() {
+  const userCols = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
+  if (!userCols.has('google_sub')) db.exec('ALTER TABLE users ADD COLUMN google_sub TEXT');
+  if (!userCols.has('google_email')) db.exec('ALTER TABLE users ADD COLUMN google_email TEXT');
+  if (!userCols.has('google_name')) db.exec('ALTER TABLE users ADD COLUMN google_name TEXT');
+  if (!userCols.has('avatar_url')) db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT');
+  if (!userCols.has('auth_provider')) db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local'");
+  if (!userCols.has('role_selected')) db.exec('ALTER TABLE users ADD COLUMN role_selected INTEGER NOT NULL DEFAULT 1');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL');
+
+  const tileCols = new Set(db.prepare('PRAGMA table_info(hex_tiles)').all().map(c => c.name));
+  if (!tileCols.has('terrain_tier')) db.exec('ALTER TABLE hex_tiles ADD COLUMN terrain_tier INTEGER NOT NULL DEFAULT 0');
+  if (!tileCols.has('terrain_stage')) db.exec('ALTER TABLE hex_tiles ADD COLUMN terrain_stage TEXT');
+
+  const statCols = new Set(db.prepare('PRAGMA table_info(user_stats)').all().map(c => c.name));
+  if (!statCols.has('evolves')) db.exec('ALTER TABLE user_stats ADD COLUMN evolves INTEGER NOT NULL DEFAULT 0');
 }
-ensureUserColumns();
+ensureSchemaMigrations();
 
 export function createUniqueUsername(rawBase) {
   let base = String(rawBase || '領主')
@@ -468,9 +476,10 @@ export function ensureStarterPack(userId) {
   if (flag && flag.starter_pack_given) return;
   runTx(() => {
     [
-      ['green_potion', 2], ['bomb', 2], ['water_gun', 2], ['soil_nutrient', 2],
+      ['green_potion', 2], ['bomb', 2], ['water_gun', 2], ['soil_nutrient', 3],
       ['train_card', 1], ['gold_shield', 2], ['driftwood', 2], ['land_ticket', 1],
-      ['terrain_chest', 2], ['red_envelope', 1], ['berserk_axe', 1]
+      ['terrain_chest', 2], ['red_envelope', 1], ['berserk_axe', 1],
+      ['card_evolve_scroll', 1], ['card_sakura', 1]
     ].forEach(([id, q]) => addItemToInventory(userId, id, q));
     db.prepare('INSERT OR REPLACE INTO user_flags (user_id, starter_pack_given) VALUES (?, 1)').run(userId);
   });

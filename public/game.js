@@ -65,6 +65,33 @@ function playWrongThud() {
   g.gain.setValueAtTime(0.12, n); g.gain.exponentialRampToValueAtTime(0.001, n + 0.22);
   o.connect(g); g.connect(ac.destination); o.start(n); o.stop(n + 0.24);
 }
+function playRepairChime() {
+  const ac = ensureAudio(); if (!ac) return;
+  const n = ac.currentTime;
+  [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => {
+    const o = ac.createOscillator(), g = ac.createGain(), t = n + i * 0.055;
+    o.type = 'sine'; o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.14, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.38);
+  });
+}
+function playEvolutionFanfare() {
+  const ac = ensureAudio(); if (!ac) return;
+  const n = ac.currentTime;
+  [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
+    const o = ac.createOscillator(), g = ac.createGain(), t = n + i * 0.06;
+    o.type = i >= 3 ? 'triangle' : 'sine'; o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.48);
+  });
+}
+function playShieldHum() {
+  const ac = ensureAudio(); if (!ac) return;
+  const n = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'triangle'; o.frequency.setValueAtTime(320, n); o.frequency.exponentialRampToValueAtTime(640, n + 0.25);
+  g.gain.setValueAtTime(0.14, n); g.gain.exponentialRampToValueAtTime(0.001, n + 0.35);
+  o.connect(g); g.connect(ac.destination); o.start(n); o.stop(n + 0.37);
+}
 
 // --- Hex Geometry & Sprites ---
 const HEX_SIZE = 46, Y_SCALE = 0.76, TILE_DEPTH = 21, LIP_HEIGHT = 6, SQRT3 = Math.sqrt(3);
@@ -88,14 +115,17 @@ function traceHexAt(g, cx, cy, size) {
 }
 
 const TERRAINS = {
-  grass:  { name:'翡翠草地', icon:'🌿', topLight:'#b4ee62', topMid:'#8ad442', topDark:'#69b52d', lipL:'#6eb82c', lipB:'#5a9c21', lipR:'#488018', cliffL:'#ad7a4d', cliffB:'#8f6039', cliffR:'#704828', strata:'rgba(255,224,178,0.16)' },
+  grass:  { name:'翡翠草原', icon:'🌿', topLight:'#b4ee62', topMid:'#8ad442', topDark:'#69b52d', lipL:'#6eb82c', lipB:'#5a9c21', lipR:'#488018', cliffL:'#ad7a4d', cliffB:'#8f6039', cliffR:'#704828', strata:'rgba(255,224,178,0.16)' },
   snow:   { name:'阿爾卑斯雪林', icon:'❄️', topLight:'#ffffff', topMid:'#eaf5fa', topDark:'#cde3ef', lipL:'#cce2ee', lipB:'#aecad9', lipR:'#91b2c4', cliffL:'#8ea4b3', cliffB:'#718898', cliffR:'#566b7a', strata:'rgba(225,245,254,0.22)' },
   desert: { name:'暖陽金沙', icon:'🌵', topLight:'#fff0c4', topMid:'#f5d78e', topDark:'#dfb662', lipL:'#d9b05d', lipB:'#c49947', lipR:'#a87e34', cliffL:'#d18c4a', cliffB:'#b37034', cliffR:'#8f5522', strata:'rgba(255,236,179,0.22)' },
-  rock:   { name:'晶石高地', icon:'💎', topLight:'#d5d8ce', topMid:'#b5baa9', topDark:'#949a89', lipL:'#8c947f', lipB:'#747d68', lipR:'#5e6653', cliffL:'#7b8287', cliffB:'#61686e', cliffR:'#4b5157', strata:'rgba(207,216,220,0.18)' }
+  rock:   { name:'晶石高地', icon:'💎', topLight:'#d5d8ce', topMid:'#b5baa9', topDark:'#949a89', lipL:'#8c947f', lipB:'#747d68', lipR:'#5e6653', cliffL:'#7b8287', cliffB:'#61686e', cliffR:'#4b5157', strata:'rgba(207,216,220,0.18)' },
+  sakura: { name:'粉櫻花原', icon:'🌸', topLight:'#fff1f7', topMid:'#ffd0e5', topDark:'#f2a6c7', lipL:'#e793b8', lipB:'#d478a1', lipR:'#b85e87', cliffL:'#9c6855', cliffB:'#7d5041', cliffR:'#613b2f', strata:'rgba(255,228,240,0.25)' },
+  golden: { name:'輝金聖土', icon:'☀️', topLight:'#fef9c3', topMid:'#fde047', topDark:'#eab308', lipL:'#ca8a04', lipB:'#a16207', lipR:'#854d0e', cliffL:'#b45309', cliffB:'#92400e', cliffR:'#78350f', strata:'rgba(254,243,199,0.32)' }
 };
+const BASE_RECLAIM_TERRAINS = ['grass', 'snow', 'desert', 'rock'];
 const CAT_LABELS = [
-  { id:'energy', label:'⚡ 能量' }, { id:'attack', label:'💣 攻擊怪獸' }, { id:'land', label:'🛡️ 土地寵物' },
-  { id:'wild', label:'🌀 野地傳送' }, { id:'special', label:'🎁 寶箱增益' }, { id:'deco', label:'🏰 地形建築' }
+  { id:'terrain', label:'✨ 地形卡進化' }, { id:'land', label:'🛡️ 土地修復' }, { id:'energy', label:'⚡ 能量' },
+  { id:'attack', label:'💣 攻擊怪獸' }, { id:'wild', label:'🌀 野地傳送' }, { id:'special', label:'🎁 寶箱增益' }, { id:'deco', label:'🏰 裝飾' }
 ];
 
 const SPRITE_W = 120, SPRITE_H = 122, SPRITE_CX = 60, SPRITE_CY = 54;
@@ -141,16 +171,23 @@ function bakeTileSprite(tKey, variant, isShrine = false) {
     else if (tKey === 'desert') { const x = cx + 9, y = cy + 4; g.fillStyle = '#2e7d32'; g.fillRect(x - 3, y - 17, 6, 18); g.fillRect(x - 9, y - 10, 6, 3.5); g.fillRect(x - 9, y - 16, 3.5, 7); g.fillRect(x + 3, y - 8, 6, 3.5); g.fillRect(x + 6, y - 13.5, 3.5, 6.5); g.fillStyle = '#ff80ab'; g.beginPath(); g.arc(x, y - 18, 2.4, 0, Math.PI * 2); g.fill(); }
     else if (tKey === 'grass') { const tx = cx + 11, ty = cy + 3; g.fillStyle = '#6d4c41'; g.fillRect(tx - 2, ty - 6, 4, 9); g.fillStyle = '#2e7d32'; g.beginPath(); g.arc(tx, ty - 10, 8.5, 0, Math.PI * 2); g.fill(); g.fillStyle = '#55b53d'; g.beginPath(); g.arc(tx - 2, ty - 12, 6.8, 0, Math.PI * 2); g.fill(); }
     else if (tKey === 'rock') { const rx = cx + 9, ry = cy + 4; g.fillStyle = '#607d8b'; g.beginPath(); g.moveTo(rx - 10, ry + 2); g.lineTo(rx - 3, ry - 11); g.lineTo(rx + 6, ry - 6); g.lineTo(rx + 10, ry + 2); g.closePath(); g.fill(); g.fillStyle = '#4fc3f7'; g.beginPath(); g.moveTo(rx + 3, ry - 4); g.lineTo(rx + 6, ry - 14); g.lineTo(rx + 9, ry - 3); g.closePath(); g.fill(); }
+    else if (tKey === 'sakura') { const sx = cx + 10, sy = cy + 3; g.fillStyle = '#6d4c41'; g.fillRect(sx - 2, sy - 7, 4, 9); g.fillStyle = '#f472b6'; g.beginPath(); g.arc(sx, sy - 11, 8, 0, Math.PI * 2); g.fill(); g.fillStyle = '#fbcfe8'; g.beginPath(); g.arc(sx - 3, sy - 13, 5.5, 0, Math.PI * 2); g.fill(); }
+    else if (tKey === 'golden') { g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.arc(cx + 12, cy - 6, 3.2, 0, Math.PI * 2); g.arc(cx - 10, cy + 5, 2.2, 0, Math.PI * 2); g.fill(); }
   }
   return c;
 }
 function initSprites() {
   for (const k of Object.keys(TERRAINS)) SPRITES.terrains[k] = { clean: bakeTileSprite(k, -1), variants: [0, 1, 2].map(v => bakeTileSprite(k, v)) };
-  SPRITES.shrineBase = bakeTileSprite('grass', -1, true);
+  SPRITES.shrineBase = bakeTileSprite('sakura', -1);
   const f = makeOffscreen(SHORE_W, SHORE_H); f.g.fillStyle = 'rgba(178,250,255,0.25)'; traceHexAt(f.g, SHORE_CX, SHORE_CY + TILE_DEPTH + 3, HEX_SIZE + 11.5); f.g.fill(); f.g.fillStyle = 'rgba(255,255,255,0.46)'; traceHexAt(f.g, SHORE_CX, SHORE_CY + TILE_DEPTH + 2, HEX_SIZE + 5.5); f.g.fill(); SPRITES.shoreFoam = f.c;
   const s = makeOffscreen(SHORE_W, SHORE_H); s.g.fillStyle = 'rgba(8,58,74,0.42)'; traceHexAt(s.g, SHORE_CX + 2.5, SHORE_CY + TILE_DEPTH + 4.5, HEX_SIZE + 1.2); s.g.fill(); SPRITES.shoreShadow = s.c;
 }
-function assignSprite(t) { t.sprite = t.deco === 'shrine' ? SPRITES.shrineBase : (t.deco ? SPRITES.terrains[t.terrain].clean : SPRITES.terrains[t.terrain].variants[t.variant]); }
+function assignSprite(t) {
+  const bank = SPRITES.terrains[t.terrain] || SPRITES.terrains.grass;
+  t.sprite = (t.deco === 'shrine' || t.deco === 'sakura_shrine' || t.deco === 'sakura_temple')
+    ? SPRITES.shrineBase
+    : (t.deco ? bank.clean : bank.variants[t.variant]);
+}
 
 // --- Global State ---
 const urlRoomParam = new URLSearchParams(window.location.search).get('room');
@@ -164,6 +201,7 @@ const state = {
   user: null,
   catalog: [],
   catalogMap: {},
+  evolutions: {},
   inventory: {},
   buffs: {},
   missionBundle: null,
@@ -200,6 +238,8 @@ const state = {
   slashes: [],
   shockwaves: [],
   tapRipples: [],
+  healCrosses: [],
+  starParticles: [],
   lightBeams: [],
   floatingTexts: [],
   wrongLogs: [],
@@ -230,18 +270,156 @@ function isTileFriendly(tile) {
   return false;
 }
 
-// --- Auth ---
-let authMode = 'register';
+// --- Auth, Saved Quick-Login Accounts & Role Onboarding ---
+const SAVED_ACCOUNTS_KEY = 'hexquiz_saved_accounts_v1';
+let authMode = 'register', regRole = 'student', onboardingRole = 'student';
+
+function getSavedAccounts() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(SAVED_ACCOUNTS_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch { return []; }
+}
+
+function saveAccountToHistory(user, token) {
+  if (!user || !token) return;
+  const list = getSavedAccounts().filter(a => Number(a.id) !== Number(user.id));
+  list.unshift({
+    id: user.id,
+    username: user.username,
+    role: user.role || 'student',
+    avatar_url: user.avatar_url || null,
+    flag_color: user.flag_color || '#2563eb',
+    google_email: user.google_email || null,
+    google_bound: Boolean(user.google_bound),
+    token,
+    lastUsedAt: Date.now()
+  });
+  try { localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(list.slice(0, 5))); } catch {}
+}
+
+function removeSavedAccount(id) {
+  const list = getSavedAccounts().filter(a => Number(a.id) !== Number(id));
+  try { localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(list)); } catch {}
+  renderSavedAccounts();
+}
+
+function renderSavedAccounts() {
+  const wrap = document.getElementById('savedAccountsWrap');
+  const listEl = document.getElementById('savedAccountsList');
+  if (!wrap || !listEl) return;
+  const list = getSavedAccounts();
+  if (!list.length) { wrap.style.display = 'none'; return; }
+  wrap.style.display = 'block';
+  listEl.innerHTML = list.map(a => {
+    const av = a.avatar_url
+      ? '<img class="google-avatar" src="' + escHtml(a.avatar_url) + '" alt="" referrerpolicy="no-referrer" />'
+      : '<span class="lb-dot" style="width:22px;height:22px;background:' + escHtml(a.flag_color) + ';display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;">' + escHtml((a.username || '?')[0]) + '</span>';
+    const roleTag = a.role === 'teacher' ? '👩‍🏫 老師' : '🎓 學生';
+    const sub = a.google_email ? ('G ' + a.google_email) : '本地帳號';
+    return '<div class="saved-account-row">' +
+      '<button type="button" class="saved-account-btn" onclick="quickLoginAccount(' + Number(a.id) + ')">' +
+        av +
+        '<div style="min-width:0;flex:1;">' +
+          '<div style="font-size:13.5px;font-weight:800;display:flex;align-items:center;gap:6px;"><span>' + escHtml(a.username) + '</span><span style="font-size:10.5px;color:#4ade80;">' + roleTag + '</span></div>' +
+          '<div style="font-size:11px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(sub) + '</div>' +
+        '</div>' +
+        '<span style="font-size:11.5px;font-weight:800;color:#fbbf24;">快速登入 →</span>' +
+      '</button>' +
+      '<button type="button" class="saved-account-del" title="移除此紀錄" onclick="removeSavedAccount(' + Number(a.id) + ')">✕</button>' +
+    '</div>';
+  }).join('');
+}
+
+async function quickLoginAccount(id) {
+  const acc = getSavedAccounts().find(a => Number(a.id) === Number(id));
+  if (!acc) return;
+  document.getElementById('authErr').textContent = '';
+  try {
+    state.token = acc.token;
+    localStorage.setItem('hexquiz_token', acc.token);
+    await loadWorldAndProfile();
+    saveAccountToHistory(state.user, state.token);
+    document.getElementById('authModal').style.display = 'none';
+    centerOnHome(false);
+    playCaptureFanfare();
+    showToast('⚡ 已快速登入「' + state.user.username + '」！');
+    openOnboardingIfNeeded();
+  } catch {
+    state.token = null;
+    localStorage.removeItem('hexquiz_token');
+    if (acc.google_bound) {
+      showToast('此快速登入憑證已過期，正在為您重新驗證 Google...');
+      startGoogleOAuth('login');
+    } else {
+      setAuthMode('login');
+      document.getElementById('authUser').value = acc.username;
+      document.getElementById('authErr').textContent = '先前登入憑證已過期，請重新輸入密碼登入。';
+    }
+  }
+}
+
+function setRegRole(role) {
+  regRole = role === 'teacher' ? 'teacher' : 'student';
+  document.getElementById('regRoleStudent')?.classList.toggle('active', regRole === 'student');
+  document.getElementById('regRoleTeacher')?.classList.toggle('active', regRole === 'teacher');
+  const tcWrap = document.getElementById('teacherCodeRegWrap');
+  if (tcWrap) tcWrap.style.display = (authMode === 'register' && regRole === 'teacher' && state.googleConfig.strictTeacherCode) ? 'block' : 'none';
+}
+
 function setAuthMode(m) {
   authMode = m;
   document.getElementById('tabReg').classList.toggle('active', m === 'register');
   document.getElementById('tabLogin').classList.toggle('active', m === 'login');
-  document.getElementById('teacherCodeRegWrap').style.display = m === 'register' ? 'block' : 'none';
+  const roleWrap = document.getElementById('regRolePickWrap');
+  if (roleWrap) roleWrap.style.display = m === 'register' ? 'grid' : 'none';
+  setRegRole(regRole);
   document.getElementById('authSubmitBtn').textContent = m === 'register' ? '🚩 建立我的 7 格王國並領取新手禮包！' : '⚔️ 登入回到我的王國';
   document.getElementById('authErr').textContent = '';
 }
 if (urlRoomParam && urlRoomParam.toLowerCase() !== 'global') {
   document.getElementById('authRoomHint').textContent = '受邀加入房間代碼：' + urlRoomParam.toUpperCase();
+}
+
+function openOnboardingIfNeeded() {
+  if (!state.user || state.user.role_selected !== false) return;
+  onboardingRole = state.user.role === 'teacher' ? 'teacher' : 'student';
+  document.getElementById('onboardNameInput').value = state.user.username || '';
+  document.getElementById('onboardErr').textContent = '';
+  selectOnboardingRole(onboardingRole);
+  document.getElementById('onboardingModal').style.display = 'flex';
+}
+
+function selectOnboardingRole(role) {
+  onboardingRole = role === 'teacher' ? 'teacher' : 'student';
+  document.getElementById('onboardStudentCard').classList.toggle('selected', onboardingRole === 'student');
+  document.getElementById('onboardTeacherCard').classList.toggle('selected', onboardingRole === 'teacher');
+  document.getElementById('onboardTeacherCodeWrap').style.display =
+    (onboardingRole === 'teacher' && state.googleConfig.strictTeacherCode) ? 'block' : 'none';
+}
+
+async function submitOnboardingRole() {
+  const username = document.getElementById('onboardNameInput').value.trim();
+  const teacherCode = document.getElementById('onboardTeacherCode').value.trim();
+  document.getElementById('onboardErr').textContent = '';
+  try {
+    const res = await api('/api/auth/complete-onboarding', {
+      method: 'POST',
+      body: JSON.stringify({ role: onboardingRole, username, teacherCode, roomId: state.roomId })
+    });
+    if (res.token) {
+      state.token = res.token;
+      localStorage.setItem('hexquiz_token', res.token);
+    }
+    state.user = res.user;
+    saveAccountToHistory(state.user, state.token);
+    document.getElementById('onboardingModal').style.display = 'none';
+    updateHUD();
+    playEvolutionFanfare();
+    showToast(res.message);
+  } catch (e) {
+    document.getElementById('onboardErr').textContent = e.message;
+  }
 }
 
 async function submitAuth() {
@@ -253,22 +431,25 @@ async function submitAuth() {
     const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
     const data = await api(endpoint, {
       method: 'POST',
-      body: JSON.stringify({ username, password, teacherCode, roomId: state.roomId })
+      body: JSON.stringify({ username, password, role: regRole, teacherCode, roomId: state.roomId })
     });
     state.token = data.token;
     state.user = data.user;
     state.roomId = data.roomId || 'global';
     localStorage.setItem('hexquiz_token', data.token);
     localStorage.setItem('hexquiz_room', state.roomId);
+    saveAccountToHistory(state.user, state.token);
     document.getElementById('authModal').style.display = 'none';
     await loadWorldAndProfile();
     centerOnHome(false);
     showToast('🏰 歡迎領主「' + state.user.username + '」！已進入「' + (state.room?.name || '戰場') + '」');
+    openOnboardingIfNeeded();
   } catch (e) {
     document.getElementById('authErr').textContent = e.message;
   }
 }
 function logout() {
+  if (state.user && state.token) saveAccountToHistory(state.user, state.token);
   localStorage.removeItem('hexquiz_token');
   location.reload();
 }
@@ -314,6 +495,8 @@ function upsertClientTile(row, preserveAnim = true) {
   tile.hp = row.hp;
   tile.max_hp = row.max_hp;
   tile.deco = row.deco || null;
+  tile.terrain_tier = Number(row.terrain_tier || 0);
+  tile.terrain_stage = row.terrain_stage || null;
   tile.shield_until = row.shield_until || 0;
   assignSprite(tile);
   if (!existing) { state.tiles.set(k, tile); state.sortedTiles.push(tile); }
@@ -384,6 +567,8 @@ async function loadWorldAndProfile() {
   state.wrongLogs = meData.wrongLogs || [];
   state.catalog = shopData.items;
   state.catalogMap = Object.fromEntries(shopData.items.map(i => [i.id, i]));
+  state.evolutions = shopData.evolutions || {};
+  if (state.user && state.token) saveAccountToHistory(state.user, state.token);
   state.worldRadius = worldData.radius;
   state.battleLogs = worldData.battleLogs || [];
 
@@ -776,7 +961,24 @@ socket.on('tile:event', evt => {
     });
   } else if (evt.actionType === 'TRAIN') {
     const t = upsertClientTile(row, true); t.bounceVel = -5; t.hpBarScale = 1.4; rebuildTerritoryCache();
-    spawnShockwave(t.x, t.y, '#4fc3f7', 64, 4.5);
+    spawnRepairFX(t.x, t.y, evt.healAmount || 60, '🔨 強化 +60');
+  } else if (evt.actionType === 'REPAIR') {
+    const t = upsertClientTile(row, true);
+    t.crackAlpha = 0; t.bounceVel = -5.5; t.hpBarScale = 1.5; t.hpBarFlash = 1;
+    spawnRepairFX(t.x, t.y, evt.healAmount || 80);
+  } else if (evt.actionType === 'EVOLVE') {
+    const t = upsertClientTile(row, true);
+    t.decoScale = 0.08; t.bounceVel = -9.2; t.hpBarScale = 1.55; t.crackAlpha = 0;
+    rebuildTerritoryCache();
+    spawnEvolutionFX(t.x, t.y, evt.tier || t.terrain_tier || 1, evt.stageName || '進階地形', evt.stageIcon || '🌟');
+  } else if (evt.actionType === 'TRANSFORM') {
+    const t = upsertClientTile(row, true);
+    t.decoScale = 0.12; t.bounceVel = -7.2;
+    spawnTransformFX(t.x, t.y, evt.terrain || t.terrain, evt.stageIcon || '✨', evt.stageName || '地形轉換');
+  } else if (evt.actionType === 'SHIELD') {
+    const t = upsertClientTile(row, true);
+    t.bounceVel = -4.5;
+    spawnShieldFX(t.x, t.y);
   }
   updateHUD();
 });
@@ -916,7 +1118,9 @@ function openShieldPopup(hex) {
   const ownerBar = document.getElementById('shieldOwnerBar'), trayEl = document.getElementById('shieldTray');
   const oceanBar = document.getElementById('oceanTerrainBar'), levelEl = document.getElementById('shieldLevel');
   const mainBtn = document.getElementById('shieldMainBtn'), hpFooter = document.getElementById('shieldHpFooter');
+  const subActions = document.getElementById('shieldSubActions');
   hideShieldTooltip(); oceanBar.style.display = 'none'; mainBtn.disabled = false;
+  subActions.innerHTML = ''; subActions.style.display = 'none';
   const energyCost = state.buffs.half_energy ? 5 : 10;
 
   const fillTray = (itemIds) => {
@@ -949,7 +1153,8 @@ function openShieldPopup(hex) {
     levelEl.textContent = '🌊 野海'; hpFooter.style.display = 'none';
     fillTray(['driftwood', 'ocean_badge', 'green_potion']);
     oceanBar.style.display = 'grid'; oceanBar.innerHTML = '';
-    Object.entries(TERRAINS).forEach(([tk, to]) => {
+    BASE_RECLAIM_TERRAINS.forEach(tk => {
+      const to = TERRAINS[tk];
       const ch = document.createElement('div');
       ch.className = 'ocean-chip' + (state.reclaimTerrainChoice === tk ? ' active' : '');
       ch.textContent = to.icon + to.name.slice(-2);
@@ -965,19 +1170,65 @@ function openShieldPopup(hex) {
     }
   } else {
     const friendly = isTileFriendly(tile);
-    const decoIcon = { castle: '🏰', shrine: '⛩️', sheep: '🐑', tree: '🎄' }[tile.deco];
-    crestEl.textContent = tile.shield_until > Date.now() ? '🛡️' : (decoIcon || TERRAINS[tile.terrain].icon);
-    ownerBar.textContent = (tile.owner_name || '中立無主地') + ' (' + tile.q + ', ' + tile.r + ')';
-    levelEl.textContent = '⭐ Lv.' + getTileLevel(tile.max_hp);
+    const isMyOwn = state.user && Number(tile.owner_id) === Number(state.user.id);
+    const series = state.evolutions[tile.terrain] || state.evolutions.grass;
+    const tier = Number(tile.terrain_tier || 0);
+    const stageInfo = series?.stages?.[tier] || { name: (TERRAINS[tile.terrain]?.name || '草地'), icon: (TERRAINS[tile.terrain]?.icon || '🌿') };
+    const nextStageInfo = (tier < 3 && series?.stages) ? (tile.terrain === 'golden' ? series.stages[3] : series.stages[tier + 1]) : null;
+    const decoIcon = {
+      castle: '🏰', shrine: '⛩️', sheep: '🐑', tree: '🎄',
+      pasture_sheep: '🐑', pasture_cow: '🐄', pasture_castle: '🏰',
+      desert_camel: '🐪', desert_oasis: '🌴', desert_pyramid: '🔺',
+      snow_snowman: '⛄', snow_cabin: '🏔️', snow_palace: '💎',
+      rock_crystal: '🔮', rock_tower: '🗼', rock_citadel: '⚡',
+      sakura_seed: '🌸', sakura_shrine: '⛩️', sakura_temple: '🏯',
+      golden_sun: '☀️'
+    }[tile.deco];
+    crestEl.textContent = tile.shield_until > Date.now() ? '🛡️' : (decoIcon || stageInfo.icon);
+    const starLabel = tier > 0 ? (' ' + '★'.repeat(tier)) : '';
+    ownerBar.textContent = (tile.owner_name || '中立無主地') + ' · ' + stageInfo.name + starLabel;
+    levelEl.textContent = tier > 0 ? ('★'.repeat(tier) + ' Lv.' + getTileLevel(tile.max_hp)) : ('⭐ Lv.' + getTileLevel(tile.max_hp));
     hpFooter.style.display = 'block';
     document.getElementById('shieldHpPill').textContent = tile.hp + '/' + tile.max_hp;
     document.getElementById('shieldHpFill').style.width = ((tile.hp / tile.max_hp) * 100) + '%';
     if (friendly) {
-      fillTray(['soil_nutrient', 'train_card', 'gold_shield']);
-      mainBtn.className = 'shield-main-btn train';
-      mainBtn.textContent = Number(tile.owner_id) === Number(state.user?.id) ? '🔨 訓練' : '🛡️ 協防';
-      mainBtn.onmouseenter = () => showShieldTooltip('訓練強化此地<br>( 回復60血、上限+60 )<br>( 消耗 ' + energyCost + ' 能量 )');
-      mainBtn.onmouseleave = hideShieldTooltip; mainBtn.onclick = () => startAction(tile.q, tile.r, 'TRAIN');
+      fillTray(['soil_nutrient', 'card_evolve_scroll', 'gold_shield']);
+      if (tile.hp < tile.max_hp) {
+        mainBtn.className = 'shield-main-btn train';
+        mainBtn.textContent = '💚 修復土地';
+        mainBtn.onmouseenter = () => showShieldTooltip('答題修復受損領地<br>( 立即回復 +140 HP 附治療動畫 )<br>( 消耗 ' + energyCost + ' 能量 )');
+        mainBtn.onmouseleave = hideShieldTooltip;
+        mainBtn.onclick = () => startAction(tile.q, tile.r, 'REPAIR');
+      } else {
+        mainBtn.className = 'shield-main-btn train';
+        mainBtn.textContent = isMyOwn ? '🔨 訓練強化' : '🛡️ 協防隊友';
+        mainBtn.onmouseenter = () => showShieldTooltip('訓練強化此地<br>( 回復60血、上限+60 )<br>( 消耗 ' + energyCost + ' 能量 )');
+        mainBtn.onmouseleave = hideShieldTooltip;
+        mainBtn.onclick = () => startAction(tile.q, tile.r, 'TRAIN');
+      }
+      // Secondary PaGamO Evolution & Train/Repair actions
+      subActions.style.display = 'flex';
+      if (tile.hp < tile.max_hp) {
+        const trBtn = document.createElement('button');
+        trBtn.className = 'shield-sub-btn repair';
+        trBtn.textContent = '🔨 訓練+上限';
+        trBtn.onclick = () => startAction(tile.q, tile.r, 'TRAIN');
+        subActions.appendChild(trBtn);
+      }
+      if (isMyOwn && nextStageInfo) {
+        const evoBtn = document.createElement('button');
+        evoBtn.className = 'shield-sub-btn evolve';
+        evoBtn.textContent = '✨ 進化 ' + nextStageInfo.icon + nextStageInfo.name;
+        evoBtn.onmouseenter = () => showShieldTooltip('答題施工進化至 ' + '★'.repeat(Math.min(3, tier + 1)) + '<br>' + escHtml(nextStageInfo.icon + ' ' + nextStageInfo.name) + '<br>( 血量上限大幅提升，消耗 ' + energyCost + ' 能量 )');
+        evoBtn.onmouseleave = hideShieldTooltip;
+        evoBtn.onclick = () => startAction(tile.q, tile.r, 'EVOLVE');
+        subActions.appendChild(evoBtn);
+      } else if (isMyOwn && tier >= 3) {
+        const maxBtn = document.createElement('button');
+        maxBtn.className = 'shield-sub-btn maxed';
+        maxBtn.textContent = '👑 ★★★ 傳說奇觀滿星';
+        subActions.appendChild(maxBtn);
+      }
     } else if (tile.isAttackable) {
       fillTray(tile.owner_id ? (tile.deco ? ['bomb', 'witch_wand', 'monster_van'] : ['water_gun', 'bomb', 'witch_wand']) : ['land_ticket', 'bomb', 'water_gun']);
       mainBtn.className = 'shield-main-btn attack'; mainBtn.textContent = tile.owner_id ? '⚔️ 攻打' : '🚩 攻佔';
@@ -1031,8 +1282,8 @@ function closeShieldPopup() {
   state.selectedCoordKey = null; state.selectedHex = null; state.focusedOwnerId = null;
 }
 
-// --- Bag & Shop ---
-let itemModalMode = 'bag', itemModalCat = 'energy';
+// --- Bag, Shop & Terrain Evolution Encyclopedia ---
+let itemModalMode = 'bag', itemModalCat = 'terrain';
 function openItemModal(mode = 'bag', cat = null) {
   closeShieldPopup(); itemModalMode = mode; if (cat) itemModalCat = cat;
   document.getElementById('itemModal').style.display = 'flex'; renderItemModal();
@@ -1041,12 +1292,39 @@ function switchItemModalMode(m) { itemModalMode = m; renderItemModal(); }
 function renderItemModal() {
   document.getElementById('modeBagBtn').classList.toggle('active', itemModalMode === 'bag');
   document.getElementById('modeShopBtn').classList.toggle('active', itemModalMode === 'shop');
+  document.getElementById('modeEvoBtn')?.classList.toggle('active', itemModalMode === 'evo');
   document.getElementById('modalGoldText').textContent = state.user ? state.user.gold : 0;
-  document.getElementById('itemCatTabs').innerHTML = CAT_LABELS.map(c =>
+
+  const tabsEl = document.getElementById('itemCatTabs');
+  const gridEl = document.getElementById('itemGrid');
+
+  if (itemModalMode === 'evo') {
+    tabsEl.innerHTML = '<div style="font-size:12.5px;color:#cbd5e1;line-height:1.5;">參考 PaGamO 地形進化系統：點擊自己的土地可<strong>答題施工進化</strong>，或使用<strong>地形卡／進化卷軸</strong>打造最高 ★★★ 傳說奇觀！</div>';
+    const rarityLabels = { common: '常態系列', seasonal: '季節限定', legendary: '傳說稀有' };
+    gridEl.innerHTML = Object.entries(state.evolutions || {}).map(([key, ser]) => {
+      const stages = (ser.stages || []).filter((s, idx, arr) => idx === 0 || s.id !== arr[idx - 1].id);
+      return '<div class="evo-series-card">' +
+        '<div class="evo-series-head">' +
+          '<strong style="font-size:15px;">' + escHtml(ser.icon + ' ' + ser.seriesName) + '</strong>' +
+          '<span class="evo-rarity ' + escHtml(ser.rarity || 'common') + '">' + escHtml(rarityLabels[ser.rarity] || '常態') + '</span>' +
+        '</div>' +
+        '<div class="evo-chain">' + stages.map(st =>
+          '<div class="evo-node">' +
+            '<div class="evo-node-stars">' + (st.tier > 0 ? '★'.repeat(st.tier) : '基礎') + '</div>' +
+            '<div style="font-size:24px;">' + escHtml(st.icon) + '</div>' +
+            '<div class="evo-node-name">' + escHtml(st.name) + '</div>' +
+            '<div class="evo-node-hp">' + (st.hpBonus > 0 ? ('上限 +' + st.hpBonus) : '起始基底') + '</div>' +
+          '</div>'
+        ).join('') + '</div></div>';
+    }).join('');
+    return;
+  }
+
+  tabsEl.innerHTML = CAT_LABELS.map(c =>
     '<button class="tab-btn ' + (itemModalCat === c.id ? 'active' : '') + '" onclick="itemModalCat=\'' + c.id + '\';renderItemModal()">' + c.label + '</button>'
   ).join('');
   const items = state.catalog.filter(it => it.cat === itemModalCat && (itemModalMode === 'shop' ? !it.notForSale : (state.inventory[it.id] || 0) > 0));
-  document.getElementById('itemGrid').innerHTML = items.length === 0
+  gridEl.innerHTML = items.length === 0
     ? '<div style="grid-column:1/-1;text-align:center;padding:30px;color:#94a3b8;">目前此分類空空的，去商店逛逛吧！</div>'
     : items.map(it => {
         const q = state.inventory[it.id] || 0;
@@ -1103,6 +1381,78 @@ function spawnBurstParticles(x, y, colors, count = 24, speed = 5.2, gravity = 0.
 }
 function spawnFloatingText(wx, wy, text, color = '#ffd54f', big = false) {
   state.floatingTexts.push({ x: wx, y: wy - 28, vx: (Math.random() - 0.5) * 1.1, vy: big ? -4.1 : -2.8, gravity: 0.095, text, color, scale: big ? 2.1 : 1.3, targetScale: big ? 1.15 : 0.95, life: 1, decay: big ? 0.011 : 0.015 });
+}
+
+// Rich Repair Land Animation (emerald healing crosses + concentric aura + rising motes + chime)
+function spawnRepairFX(wx, wy, healAmount = 80, customText = null) {
+  playRepairChime();
+  state.screenFlashAlpha = 0.12; state.screenFlashColor = '#bbf7d0';
+  state.lightBeams.push({ x: wx, y: wy, color: '#34d399', life: 1, width: 48 });
+  spawnShockwave(wx, wy, '#34d399', 76, 5.5);
+  setTimeout(() => spawnShockwave(wx, wy, '#a7f3d0', 58, 3.5), 110);
+  spawnBurstParticles(wx, wy - 6, ['#10b981', '#34d399', '#a7f3d0', '#fde047', '#fff'], 26, 4.2, -0.05);
+  for (let i = 0; i < 8; i++) {
+    state.healCrosses.push({
+      x: wx + (Math.random() - 0.5) * 44,
+      y: wy + (Math.random() - 0.5) * 18,
+      vy: -1.1 - Math.random() * 1.1,
+      size: 6 + Math.random() * 4,
+      life: 1,
+      color: i % 2 === 0 ? '#4ade80' : '#a7f3d0'
+    });
+  }
+  spawnFloatingText(wx, wy - 18, customText || ('💚 修復 +' + healAmount + ' HP'), '#6ee7b7', true);
+}
+
+// Glorious Terrain Evolution Animation (dual spiral beams + starburst + fanfare)
+function spawnEvolutionFX(wx, wy, tier = 1, stageName = '進階地形', stageIcon = '🌟') {
+  playEvolutionFanfare();
+  state.hitStopFrames = 4;
+  state.cam.shake = tier >= 3 ? 14 : 9;
+  state.screenFlashAlpha = tier >= 3 ? 0.28 : 0.18;
+  state.screenFlashColor = '#fef08a';
+  state.lightBeams.push({ x: wx, y: wy, color: '#fbbf24', life: 1.2, width: 66 });
+  state.lightBeams.push({ x: wx, y: wy, color: '#38bdf8', life: 1.0, width: 32 });
+  spawnShockwave(wx, wy, '#fbbf24', 94, 6.5);
+  setTimeout(() => spawnShockwave(wx, wy, '#fff', 72, 4), 130);
+  spawnBurstParticles(wx, wy - 10, ['#fbbf24', '#fde047', '#38bdf8', '#f472b6', '#fff'], 38, 6.0, 0.12);
+  for (let i = 0; i < 12; i++) {
+    const a = (Math.PI * 2 * i) / 12 + Math.random() * 0.25;
+    const sp = 2.6 + Math.random() * 2.8;
+    state.starParticles.push({
+      x: wx, y: wy - 12,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2.2,
+      rot: Math.random() * Math.PI, vrot: (Math.random() - 0.5) * 0.22,
+      size: 9 + Math.random() * 6, life: 1.15,
+      color: i % 3 === 0 ? '#fff' : '#fde047'
+    });
+  }
+  spawnFloatingText(wx, wy - 28, '🌟 ' + '★'.repeat(tier) + ' ' + stageIcon + stageName + '！', '#fde047', true);
+}
+
+function spawnTransformFX(wx, wy, terrain = 'grass', icon = '✨', name = '地形轉換') {
+  playCaptureFanfare();
+  const paletteMap = {
+    sakura: ['#f472b6', '#fbcfe8', '#fff', '#fda4af'],
+    golden: ['#fde047', '#fbbf24', '#fff', '#f59e0b'],
+    snow:   ['#fff', '#bae6fd', '#7dd3fc'],
+    desert: ['#fde68a', '#f59e0b', '#fff'],
+    rock:   ['#38bdf8', '#c084fc', '#e2e8f0'],
+    grass:  ['#4ade80', '#bef264', '#fff']
+  };
+  const pal = paletteMap[terrain] || paletteMap.grass;
+  state.lightBeams.push({ x: wx, y: wy, color: pal[0], life: 1, width: 50 });
+  spawnShockwave(wx, wy, pal[0], 78, 5);
+  spawnBurstParticles(wx, wy - 8, pal, 30, 5.2, 0.08);
+  spawnFloatingText(wx, wy - 20, icon + ' ' + name, pal[0], true);
+}
+
+function spawnShieldFX(wx, wy) {
+  playShieldHum();
+  spawnShockwave(wx, wy, '#fde047', 84, 5.5);
+  setTimeout(() => spawnShockwave(wx, wy, '#fef08a', 60, 3.5), 110);
+  spawnBurstParticles(wx, wy - 8, ['#fde047', '#fef08a', '#fff'], 22, 4.0, -0.06);
+  spawnFloatingText(wx, wy - 22, '🛡️ 護盾展開！', '#fde047', true);
 }
 
 function playPendingMapFX() {
@@ -1176,10 +1526,23 @@ function playPendingMapFX() {
     }, 140);
   } else if (fx.type === 'TRAIN') {
     setTimeout(() => {
-      playCaptureFanfare(); const t = upsertClientTile(fx.tile, true); t.hpBarScale = 1.45; t.hpBarFlash = 1; t.bounceVel = -5.2; t.flashAlpha = 0.8; t.flashColor = '#4ade80';
-      state.lightBeams.push({ x: px.x, y: px.y, color: '#4ade80', life: 1, width: 46 });
-      spawnShockwave(px.x, px.y, '#4ade80', 70, 5); spawnFloatingText(px.x, px.y - 16, '🔨 訓練 +60 HP', '#bbf7d0', true);
-    }, 160);
+      const t = upsertClientTile(fx.tile, true); t.hpBarScale = 1.45; t.hpBarFlash = 1; t.bounceVel = -5.5; t.flashAlpha = 0.8; t.flashColor = '#4ade80';
+      spawnRepairFX(px.x, px.y, fx.healAmount || 60, '🔨 訓練強化 +60');
+      setTimeout(() => spawnFloatingText(px.x, px.y - 4, '🪙 +' + fx.goldReward, '#ffe082'), 210);
+    }, 150);
+  } else if (fx.type === 'REPAIR') {
+    setTimeout(() => {
+      const t = upsertClientTile(fx.tile, true); t.crackAlpha = 0; t.hpBarScale = 1.55; t.hpBarFlash = 1; t.bounceVel = -6.0; t.flashAlpha = 0.85; t.flashColor = '#34d399';
+      spawnRepairFX(px.x, px.y, fx.healAmount || 140);
+      setTimeout(() => spawnFloatingText(px.x, px.y - 4, '🪙 +' + fx.goldReward, '#ffe082'), 230);
+    }, 150);
+  } else if (fx.type === 'EVOLVE') {
+    setTimeout(() => {
+      const t = upsertClientTile(fx.tile, true); t.crackAlpha = 0; t.decoScale = 0.08; t.hpBarScale = 1.6; t.hpBarFlash = 1; t.bounceVel = -9.5; t.flashAlpha = 0.92; t.flashColor = '#fde047';
+      rebuildTerritoryCache();
+      spawnEvolutionFX(px.x, px.y, fx.tier || t.terrain_tier || 1, fx.stageName || '進階地形', fx.stageIcon || '🌟');
+      setTimeout(() => spawnFloatingText(px.x, px.y - 4, '🪙 +' + fx.goldReward, '#ffe082'), 260);
+    }, 150);
   } else {
     setTimeout(() => { playWrongThud(); spawnFloatingText(px.x, px.y - 12, '💨 攻擊落空', '#eceff1'); }, 150);
   }
@@ -1257,20 +1620,132 @@ function toggleMinimap() {
 
 function drawBuilding(type, color, time, tile) {
   ctx.fillStyle = 'rgba(0,0,0,0.24)'; ctx.beginPath(); ctx.ellipse(1, 4.5, 22, 9.5, 0, 0, Math.PI * 2); ctx.fill();
-  if (type === 'castle') {
+
+  if (type === 'castle' || type === 'pasture_castle') {
     ctx.fillStyle = '#d7ccc8'; ctx.fillRect(-14, -16, 28, 18); ctx.fillStyle = '#f5f0ec'; ctx.fillRect(-14, -16, 14, 18);
     [-16, 9].forEach(tx => { ctx.fillStyle = '#f5f0ec'; ctx.fillRect(tx, -25, 8.5, 27); ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(tx + 4.2, -36); ctx.lineTo(tx - 2, -24); ctx.lineTo(tx + 10.5, -24); ctx.closePath(); ctx.fill(); });
     ctx.fillStyle = '#f5f0ec'; ctx.fillRect(-5.5, -30, 11, 15); ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, -42); ctx.lineTo(-7.5, -29); ctx.lineTo(7.5, -29); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#4e342e'; ctx.beginPath(); ctx.arc(0, -2, 5.5, Math.PI, 0); ctx.lineTo(5.5, 2); ctx.lineTo(-5.5, 2); ctx.closePath(); ctx.fill();
-  } else if (type === 'shrine') {
+    if (type === 'pasture_castle') {
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -44, 3, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (type === 'sheep' || type === 'pasture_sheep') {
+    ctx.strokeStyle = '#8d6e63'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-18, -9); ctx.lineTo(18, -9); ctx.moveTo(-14, -11); ctx.lineTo(-14, -5); ctx.moveTo(14, -11); ctx.lineTo(14, -5); ctx.stroke();
+    const hop = Math.abs(Math.sin(time * 0.0055 + tile.q)) * 4;
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-4, -4 - hop, 6.5, 0, Math.PI * 2); ctx.arc(7, -2 - hop * 0.7, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#37474f'; ctx.beginPath(); ctx.arc(2, -5 - hop, 3, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'pasture_cow') {
+    // Red Farm Barn + Grazing Cow (★★2)
+    ctx.fillStyle = '#b91c1c'; ctx.fillRect(-15, -18, 22, 19);
+    ctx.fillStyle = '#dc2626'; ctx.fillRect(-15, -18, 11, 19);
+    ctx.fillStyle = '#fef3c7'; ctx.beginPath(); ctx.moveTo(-17, -18); ctx.lineTo(-4, -29); ctx.lineTo(9, -18); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#7f1d1d'; ctx.fillRect(-8, -9, 8, 10);
+    const bob = Math.abs(Math.sin(time * 0.004 + tile.r)) * 2;
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(12, -3 - bob, 7.5, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1f2937'; ctx.beginPath(); ctx.arc(10, -4 - bob, 2.6, 0, Math.PI * 2); ctx.arc(17, -4 - bob, 2.8, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'desert_camel') {
+    // Desert Caravan Tent (★1)
+    ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.moveTo(-16, 2); ctx.lineTo(-4, -22); ctx.lineTo(10, 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fef3c7'; ctx.beginPath(); ctx.moveTo(-10, 2); ctx.lineTo(-4, -22); ctx.lineTo(2, 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#d97706'; ctx.beginPath(); ctx.arc(12, -4, 5, 0, Math.PI * 2); ctx.arc(15, -10, 3.2, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'desert_oasis') {
+    // Shimmering Emerald Oasis + Palm (★★2)
+    const shimmer = 0.65 + 0.35 * Math.sin(time * 0.005 + tile.q);
+    ctx.fillStyle = '#06b6d4'; ctx.beginPath(); ctx.ellipse(-2, 0, 17, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(207,250,254,' + shimmer + ')'; ctx.beginPath(); ctx.ellipse(-4, -1, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#78350f'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(10, 2); ctx.quadraticCurveTo(14, -11, 8, -22); ctx.stroke();
+    ctx.fillStyle = '#16a34a';
+    [-1, 0, 1].forEach(d => { ctx.beginPath(); ctx.ellipse(8 + d * 7, -23 + Math.abs(d) * 2, 7.5, 2.8, d * 0.45, 0, Math.PI * 2); ctx.fill(); });
+  } else if (type === 'desert_pyramid') {
+    // Radiant Golden Pyramid (★★★3)
+    ctx.fillStyle = '#d97706'; ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(-20, 3); ctx.lineTo(2, 7); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(2, 7); ctx.lineTo(20, 1); ctx.closePath(); ctx.fill();
+    const glow = 0.6 + 0.4 * Math.sin(time * 0.006);
+    ctx.fillStyle = 'rgba(254,240,138,' + glow + ')'; ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(-5, -24); ctx.lineTo(5, -24); ctx.closePath(); ctx.fill();
+  } else if (type === 'snow_snowman') {
+    // Cheerful Snowman (★1)
+    const sway = Math.sin(time * 0.004 + tile.q) * 1.4;
+    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(0, -4, 9.5, 0, Math.PI * 2); ctx.arc(sway, -17, 6.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ef4444'; ctx.fillRect(-7 + sway * 0.5, -12, 14, 3.2);
+    ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.moveTo(sway + 2, -17); ctx.lineTo(sway + 9, -15.5); ctx.lineTo(sway + 2, -14.5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(-5 + sway, -25, 10, 4); ctx.fillRect(-7 + sway, -22, 14, 2);
+  } else if (type === 'snow_cabin') {
+    // Cozy Alpine Cabin (★★2)
+    ctx.fillStyle = '#78350f'; ctx.fillRect(-13, -15, 22, 16);
+    ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.moveTo(-16, -14); ctx.lineTo(-2, -26); ctx.lineTo(12, -14); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fde047'; ctx.fillRect(-7, -10, 6, 6);
+    drawStaticSnowPine(ctx, 14, 2, 0.9);
+  } else if (type === 'snow_palace') {
+    // Crystalline Ice Palace (★★★3)
+    const gl = 0.65 + 0.35 * Math.sin(time * 0.006 + tile.r);
+    ctx.fillStyle = '#bae6fd'; ctx.fillRect(-14, -18, 28, 20);
+    ctx.fillStyle = '#e0f2fe'; ctx.beginPath(); ctx.moveTo(0, -42); ctx.lineTo(-10, -18); ctx.lineTo(10, -18); ctx.closePath(); ctx.fill();
+    [-13, 13].forEach(sx => { ctx.fillStyle = '#7dd3fc'; ctx.beginPath(); ctx.moveTo(sx, -33); ctx.lineTo(sx - 5, -15); ctx.lineTo(sx + 5, -15); ctx.closePath(); ctx.fill(); });
+    ctx.fillStyle = 'rgba(255,255,255,' + gl + ')'; ctx.beginPath(); ctx.arc(0, -42, 3.5, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'rock_crystal') {
+    // Mythril Crystal Cluster (★1)
+    const p = 0.65 + 0.35 * Math.sin(time * 0.006 + tile.q);
+    ctx.fillStyle = '#7c3aed'; ctx.beginPath(); ctx.moveTo(-12, 2); ctx.lineTo(-7, -22); ctx.lineTo(0, 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.moveTo(-2, 3); ctx.lineTo(4, -27); ctx.lineTo(12, 3); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,' + p + ')'; ctx.beginPath(); ctx.arc(4, -24, 2.6, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'rock_tower') {
+    // Arcane Observatory Spire (★★2)
+    ctx.fillStyle = '#475569'; ctx.fillRect(-7, -28, 14, 30);
+    ctx.fillStyle = '#3b82f6'; ctx.beginPath(); ctx.moveTo(0, -40); ctx.lineTo(-10, -27); ctx.lineTo(10, -27); ctx.closePath(); ctx.fill();
+    const ox = Math.cos(time * 0.005) * 12, oy = Math.sin(time * 0.005) * 4 - 36;
+    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(ox, oy, 3, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'rock_citadel') {
+    // Thunder Crystal Citadel (★★★3)
+    const p = 0.5 + 0.5 * Math.sin(time * 0.009);
+    ctx.fillStyle = '#334155'; ctx.fillRect(-16, -20, 32, 22);
+    ctx.fillStyle = '#0ea5e9'; ctx.beginPath(); ctx.moveTo(0, -44); ctx.lineTo(-8, -20); ctx.lineTo(8, -20); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(125,211,252,' + p + ')'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, -32, 11 + p * 3, 0, Math.PI * 2); ctx.stroke();
+  } else if (type === 'sakura_seed') {
+    // Blooming Sakura Tree + Drifting Petals (★1)
+    ctx.fillStyle = '#5d4037'; ctx.fillRect(-3, -14, 6, 16);
+    [{ x: 0, y: -21, r: 12, c: '#f472b6' }, { x: -8, y: -17, r: 8.5, c: '#fbcfe8' }, { x: 8, y: -17, r: 8.5, c: '#f9a8d4' }].forEach(b => { ctx.fillStyle = b.c; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill(); });
+    for (let i = 0; i < 3; i++) {
+      const ph = ((time * 0.001 + i * 0.33 + tile.q) % 1);
+      ctx.fillStyle = 'rgba(251,207,232,' + (1 - ph) + ')';
+      ctx.beginPath(); ctx.arc(-10 + i * 10 + Math.sin(ph * 6) * 4, -22 + ph * 26, 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (type === 'shrine' || type === 'sakura_shrine') {
     ctx.fillStyle = '#5d4037'; ctx.fillRect(7.5, -15, 4, 16);
     [{ x: 10, y: -20, r: 9.5, c: '#f06292' }, { x: 3.5, y: -17, r: 7.5, c: '#f8bbd0' }, { x: 15, y: -16, r: 7, c: '#ec407a' }].forEach(b => { ctx.fillStyle = b.c; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill(); });
     ctx.fillStyle = '#d32f2f'; ctx.fillRect(-13.5, -19, 3.6, 22); ctx.fillRect(0.5, -19, 3.6, 22); ctx.fillRect(-16.5, -15.5, 23, 3); ctx.fillRect(-19, -22, 28, 3.5);
-  } else if (type === 'sheep') {
-    ctx.strokeStyle = '#8d6e63'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-18, -9); ctx.lineTo(18, -9); ctx.stroke();
-    const hop = Math.abs(Math.sin(time * 0.0055 + tile.q)) * 4;
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-2, -4 - hop, 6.5, 0, Math.PI * 2); ctx.arc(8, -2 - hop * 0.7, 5.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#37474f'; ctx.beginPath(); ctx.arc(4, -5 - hop, 3, 0, Math.PI * 2); ctx.fill();
+    const ph = ((time * 0.0012 + tile.r) % 1);
+    ctx.fillStyle = 'rgba(255,205,225,' + (1 - ph) + ')';
+    ctx.beginPath(); ctx.arc(10 + Math.sin(ph * 6) * 5, -20 + ph * 24, 2.2, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'sakura_temple') {
+    // ★★★ Sakura Pagoda Castle with Falling Petal Shower
+    ctx.fillStyle = '#f8fafc'; ctx.fillRect(-13, -12, 26, 14);
+    ctx.fillStyle = '#db2777'; ctx.beginPath(); ctx.moveTo(-19, -11); ctx.lineTo(0, -19); ctx.lineTo(19, -11); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f8fafc'; ctx.fillRect(-9, -24, 18, 10);
+    ctx.fillStyle = '#ec4899'; ctx.beginPath(); ctx.moveTo(-14, -23); ctx.lineTo(0, -32); ctx.lineTo(14, -23); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fde047'; ctx.fillRect(-1.5, -39, 3, 9);
+    for (let i = 0; i < 4; i++) {
+      const ph = ((time * 0.0013 + i * 0.25 + tile.q) % 1);
+      ctx.fillStyle = 'rgba(251,207,232,' + (1 - ph) + ')';
+      ctx.beginPath(); ctx.arc(-14 + i * 9 + Math.sin(ph * 6 + i) * 5, -34 + ph * 38, 2.3, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (type === 'golden_sun') {
+    // ★★★ Legendary Sun Sanctuary (太陽的恩賜)
+    const rot = time * 0.0025;
+    ctx.save();
+    ctx.translate(0, -28);
+    ctx.rotate(rot);
+    ctx.strokeStyle = 'rgba(253,224,71,0.72)'; ctx.lineWidth = 2;
+    for (let r = 0; r < 8; r++) {
+      const a = (Math.PI / 4) * r;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * 9, Math.sin(a) * 9); ctx.lineTo(Math.cos(a) * 15, Math.sin(a) * 15); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = '#fef3c7'; ctx.fillRect(-15, -14, 30, 16);
+    [-11, -4, 4, 11].forEach(px => { ctx.fillStyle = '#fbbf24'; ctx.fillRect(px - 1.5, -14, 3, 15); });
+    ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.moveTo(-19, -14); ctx.lineTo(0, -25); ctx.lineTo(19, -14); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0, -28, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -28, 3.5, 0, Math.PI * 2); ctx.fill();
   } else if (type === 'tree') {
     drawStaticSnowPine(ctx, 0, 3.5, 1.5); ctx.fillStyle = '#ffd600'; ctx.beginPath(); ctx.arc(0, -34, 4.2, 0, Math.PI * 2); ctx.fill();
   }
@@ -1336,7 +1811,20 @@ function drawSingleTile(t, time, nowMs, myId, isSpotlighted) {
     ctx.restore();
   } else {
     if (t.deco) { ctx.save(); ctx.translate(cx, cy + 4); ctx.scale(t.decoScale, t.decoScale); drawBuilding(t.deco, t.owner_color, time, t); ctx.restore(); }
-    if (t.shield_until > nowMs) { ctx.save(); ctx.fillStyle = 'rgba(255,215,64,0.22)'; ctx.strokeStyle = 'rgba(255,241,118,0.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy - 4, 24, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
+    if (t.terrain_tier > 0 && !isSel) {
+      ctx.save();
+      ctx.font = '900 10px sans-serif'; ctx.textAlign = 'center';
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3;
+      const stars = '★'.repeat(Math.min(3, t.terrain_tier));
+      ctx.strokeText(stars, cx + 14, cy - 16);
+      ctx.fillStyle = t.terrain_tier >= 3 ? '#fde047' : '#fbbf24';
+      ctx.fillText(stars, cx + 14, cy - 16);
+      ctx.restore();
+    }
+    if (t.shield_until > nowMs) {
+      const shPulse = 0.2 + 0.08 * Math.sin(time * 0.006 + t.q);
+      ctx.save(); ctx.fillStyle = 'rgba(255,215,64,' + shPulse + ')'; ctx.strokeStyle = 'rgba(255,241,118,0.88)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy - 4, 24, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
     const fx = cx - 18, fy = cy + 7 - t.flagDrop, wave = Math.sin(time * 0.008 + t.q) * 2.2;
     ctx.strokeStyle = '#3e2723'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 22); ctx.stroke();
     ctx.fillStyle = t.owner_id ? t.owner_color : '#37474f';
@@ -1649,6 +2137,36 @@ function render(time) {
   for (let i = state.shockwaves.length - 1; i >= 0; i--) { const s = state.shockwaves[i]; if (!paused) { s.r += (s.maxRadius - s.r) * damp(11); s.life -= 2.7 * dt; } if (s.life <= 0) { state.shockwaves.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = s.life; ctx.strokeStyle = s.color; ctx.lineWidth = s.lineWidth * s.life; ctx.beginPath(); ctx.ellipse(s.x, s.y, s.r, s.r * Y_SCALE, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
   for (let i = state.slashes.length - 1; i >= 0; i--) { const s = state.slashes[i]; if (!paused) s.life -= 4.5 * dt; if (s.life <= 0) { state.slashes.splice(i, 1); continue; } ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.angle); ctx.globalAlpha = s.life; ctx.strokeStyle = s.color; ctx.lineWidth = s.width * s.life; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 14, 38, Math.PI * 1.15, Math.PI * 1.9); ctx.stroke(); ctx.restore(); }
   for (let i = state.particles.length - 1; i >= 0; i--) { const p = state.particles[i]; if (!paused) { p.x += p.vx * dt60; p.y += p.vy * dt60; p.vy += p.gravity * dt60; p.life -= p.decay * dt60; } if (p.life <= 0) { state.particles.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+  // Rising Emerald Healing Crosses (Repair Land VFX!)
+  for (let i = state.healCrosses.length - 1; i >= 0; i--) {
+    const c = state.healCrosses[i];
+    if (!paused) { c.y += c.vy * dt60; c.life -= 1.05 * dt; }
+    if (c.life <= 0) { state.healCrosses.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, c.life * 1.4);
+    ctx.strokeStyle = c.color;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(c.x - c.size * 0.5, c.y); ctx.lineTo(c.x + c.size * 0.5, c.y);
+    ctx.moveTo(c.x, c.y - c.size * 0.5); ctx.lineTo(c.x, c.y + c.size * 0.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Spinning Golden Evolution Stars (Terrain Evolution VFX!)
+  for (let i = state.starParticles.length - 1; i >= 0; i--) {
+    const st = state.starParticles[i];
+    if (!paused) { st.x += st.vx * dt60; st.y += st.vy * dt60; st.vy += 0.08 * dt60; st.rot += st.vrot * dt60; st.life -= 1.05 * dt; }
+    if (st.life <= 0) { state.starParticles.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, st.life * 1.3);
+    ctx.translate(st.x, st.y); ctx.rotate(st.rot);
+    ctx.font = '900 ' + Math.round(st.size) + 'px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = st.color;
+    ctx.fillText('★', 0, 0);
+    ctx.restore();
+  }
   for (let i = state.floatingTexts.length - 1; i >= 0; i--) { const f = state.floatingTexts[i]; if (!paused) { f.x += f.vx * dt60; f.y += f.vy * dt60; f.vy += f.gravity * dt60; f.scale += (f.targetScale - f.scale) * damp(12); f.life -= f.decay * dt60; } if (f.life <= 0) { state.floatingTexts.splice(i, 1); continue; } ctx.save(); ctx.globalAlpha = Math.min(1, f.life * 1.4); ctx.translate(f.x, f.y); ctx.scale(f.scale, f.scale); ctx.font = '900 18px sans-serif'; ctx.textAlign = 'center'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4.5; ctx.strokeText(f.text, 0, 0); ctx.fillStyle = f.color; ctx.fillText(f.text, 0, 0); ctx.restore(); }
   drawHoverIntentBadge();
   ctx.restore();
@@ -1896,6 +2414,8 @@ async function startAction(q, r, actionType, reclaimTerrain = 'grass') {
     document.getElementById('quizActionLabel').textContent =
       actionType === 'BOSS' ? ('☠️ 討伐魔物 (' + q + ',' + r + ')') :
       actionType === 'RECLAIM' ? ('🏝️ 填海 (' + q + ',' + r + ')') :
+      actionType === 'REPAIR' ? ('💚 修復土地 (' + q + ',' + r + ')') :
+      actionType === 'EVOLVE' ? ('🌟 地形進化施工 (' + q + ',' + r + ')') :
       actionType === 'ATTACK' ? ('⚔️ 攻佔 (' + q + ',' + r + ')') : ('🔨 訓練 (' + q + ',' + r + ')');
     document.getElementById('quizQuestion').textContent = data.question.q;
     const optsEl = document.getElementById('quizOptions'); optsEl.innerHTML = '';
@@ -1943,12 +2463,29 @@ async function submitAnswer(idx) {
         fb.innerHTML = '<strong>✅ 討伐命中！（傷害 ' + res.damage + '，獲得 🪙 ' + res.goldReward + '）</strong>' + (res.bossLootMsg ? '<br>' + escHtml(res.bossLootMsg) : '') + '<br>💡 ' + escHtml(res.explanation);
         cb.className = 'action-btn btn-boss'; cb.textContent = '⚔️ 點出畫面 → 施放魔物討伐重擊！';
       } else {
-        const fxType = res.actionType === 'RECLAIM' ? 'RECLAIM' : (res.actionType === 'TRAIN' ? 'TRAIN' : (res.captured ? 'CAPTURE' : 'HIT'));
-        state.pendingFX = { type: fxType, q: aq.q, r: aq.r, srcQ: aq.srcQ, srcR: aq.srcR, damage: res.damage, goldReward: res.goldReward, combo: res.combo, tile: res.tile };
+        const fxType =
+          res.actionType === 'RECLAIM' ? 'RECLAIM' :
+          res.actionType === 'REPAIR' ? 'REPAIR' :
+          res.actionType === 'EVOLVE' ? 'EVOLVE' :
+          res.actionType === 'TRAIN' ? 'TRAIN' :
+          (res.captured ? 'CAPTURE' : 'HIT');
+        state.pendingFX = {
+          type: fxType, q: aq.q, r: aq.r, srcQ: aq.srcQ, srcR: aq.srcR,
+          damage: res.damage, goldReward: res.goldReward, combo: res.combo,
+          healAmount: res.healAmount, tier: res.tier, stageName: res.stageName, stageIcon: res.stageIcon,
+          tile: res.tile
+        };
         fb.className = 'quiz-feedback ok';
-        fb.innerHTML = '<strong>✅ 答對了！（Combo x' + res.combo + '，獲得 🪙 ' + res.goldReward + '）</strong><br>💡 ' + escHtml(res.explanation);
-        cb.className = 'action-btn ' + (fxType === 'RECLAIM' ? 'btn-reclaim' : (fxType === 'TRAIN' ? 'btn-primary' : 'btn-attack'));
-        cb.textContent = fxType === 'RECLAIM' ? '🏝️ 點出畫面 → 施放填海造陸！' : (fxType === 'TRAIN' ? '🔨 點出畫面 → 完成土地訓練！' : '⚔️ 點出畫面 → 施放重擊扣血！');
+        fb.innerHTML = '<strong>✅ 答對了！（Combo x' + res.combo + '，獲得 🪙 ' + res.goldReward + '）</strong>' +
+          (fxType === 'EVOLVE' ? ('<br>🌟 進化達成：<strong>' + '★'.repeat(res.tier || 1) + ' ' + escHtml((res.stageIcon || '') + (res.stageName || '')) + '</strong>！') : '') +
+          (fxType === 'REPAIR' ? ('<br>💚 土地已修復 +' + (res.healAmount || 140) + ' HP！') : '') +
+          '<br>💡 ' + escHtml(res.explanation);
+        cb.className = 'action-btn ' + (fxType === 'RECLAIM' ? 'btn-reclaim' : (fxType === 'EVOLVE' ? 'btn-accent' : (fxType === 'TRAIN' || fxType === 'REPAIR' ? 'btn-primary' : 'btn-attack')));
+        cb.textContent =
+          fxType === 'RECLAIM' ? '🏝️ 點出畫面 → 施放填海造陸！' :
+          fxType === 'REPAIR' ? '💚 點出畫面 → 施放土地修復特效！' :
+          fxType === 'EVOLVE' ? '🌟 點出畫面 → 見證地形進化奇觀！' :
+          fxType === 'TRAIN' ? '🔨 點出畫面 → 完成土地訓練！' : '⚔️ 點出畫面 → 施放重擊扣血！';
       }
     } else {
       playWrongThud();
@@ -2159,17 +2696,68 @@ async function initAuthConfig() {
   try {
     state.googleConfig = await api('/api/auth/config');
   } catch {
-    state.googleConfig = { googleEnabled: false, supabaseUrl: null, supabaseAnonKey: null };
+    state.googleConfig = { googleEnabled: false, googleMode: 'none', googleClientId: null, supabaseUrl: null, supabaseAnonKey: null };
   }
+  renderSavedAccounts();
   const btn = document.getElementById('googleLoginBtn');
-  if (state.googleConfig.supabaseUrl && state.googleConfig.supabaseAnonKey && window.supabase?.createClient) {
+  const gsiSlot = document.getElementById('gsiAuthSlot');
+
+  if (state.googleConfig.googleMode === 'gsi' && state.googleConfig.googleClientId) {
+    if (btn) btn.style.display = 'none';
+    if (gsiSlot) {
+      gsiSlot.style.display = 'flex';
+      renderDirectGsiButton(gsiSlot, 'login');
+    }
+  } else if (state.googleConfig.supabaseUrl && state.googleConfig.supabaseAnonKey && window.supabase?.createClient) {
     sbClient = window.supabase.createClient(state.googleConfig.supabaseUrl, state.googleConfig.supabaseAnonKey, {
       auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: false, detectSessionInUrl: true }
     });
+    if (gsiSlot) gsiSlot.style.display = 'none';
     if (btn) btn.style.display = 'inline-flex';
-  } else if (btn) {
-    btn.style.display = 'none';
+  } else {
+    if (btn) btn.style.display = 'none';
+    if (gsiSlot) gsiSlot.style.display = 'none';
   }
+}
+
+let activeGsiMode = 'login';
+function renderDirectGsiButton(container, mode, attempt = 0) {
+  if (!container || !state.googleConfig.googleClientId) return;
+  if (!window.google?.accounts?.id) {
+    if (attempt < 25) setTimeout(() => renderDirectGsiButton(container, mode, attempt + 1), 200);
+    return;
+  }
+  activeGsiMode = mode;
+  window.google.accounts.id.initialize({
+    client_id: state.googleConfig.googleClientId,
+    callback: async (response) => {
+      const idToken = response?.credential;
+      if (!idToken) return;
+      try {
+        if (activeGsiMode === 'bind' && state.token) {
+          const res = await api('/api/auth/bind-google', { method: 'POST', body: JSON.stringify({ idToken, roomId: state.roomId }) });
+          state.user = res.user;
+          saveAccountToHistory(state.user, state.token);
+          updateHUD(); playCaptureFanfare(); showToast(res.message); renderAccountModal();
+        } else {
+          const res = await api('/api/auth/google', { method: 'POST', body: JSON.stringify({ idToken, roomId: state.roomId }) });
+          state.token = res.token; state.user = res.user; state.roomId = res.roomId || 'global';
+          localStorage.setItem('hexquiz_token', res.token); localStorage.setItem('hexquiz_room', state.roomId);
+          saveAccountToHistory(state.user, state.token);
+          document.getElementById('authModal').style.display = 'none';
+          await loadWorldAndProfile(); centerOnHome(false); playCaptureFanfare();
+          showToast(res.isNew ? ('🎉 歡迎加入，「' + state.user.username + '」！') : ('🏰 歡迎回來，' + state.user.username + '！'));
+          openOnboardingIfNeeded();
+        }
+      } catch (e) {
+        document.getElementById('authErr').textContent = e.message;
+        showToast('⚠️ ' + e.message);
+      }
+    },
+    ux_mode: 'popup'
+  });
+  container.innerHTML = '';
+  window.google.accounts.id.renderButton(container, { theme: 'outline', size: 'large', shape: 'pill', width: 320, locale: 'zh_TW' });
 }
 
 async function startGoogleOAuth(intent = 'login') {
@@ -2266,6 +2854,7 @@ async function handleSupabaseOAuthReturn() {
       state.roomId = res.roomId || 'global';
       localStorage.setItem('hexquiz_token', res.token);
       localStorage.setItem('hexquiz_room', state.roomId);
+      saveAccountToHistory(state.user, state.token);
       await sbClient.auth.signOut().catch(() => {});
       document.getElementById('authModal').style.display = 'none';
       await loadWorldAndProfile();
@@ -2274,6 +2863,7 @@ async function handleSupabaseOAuthReturn() {
       showToast(res.isNew
         ? ('🎉 已用 Google 帳號建立王國「' + state.user.username + '」！')
         : ('🏰 歡迎回來，' + state.user.username + '！'));
+      openOnboardingIfNeeded();
       return 'logged_in';
     }
   } catch (e) {
@@ -2318,7 +2908,9 @@ function renderAccountModal() {
     googleSection =
       '<div class="account-card" style="margin-bottom:0;">' +
         '<p style="font-size:13px;color:#cbd5e1;margin:0 0 12px;line-height:1.55;">一鍵綁定 Google 帳號後，你目前的<strong>領地、金幣、道具與權限</strong>都會完整保留，之後換手機或電腦也能直接登入。</p>' +
-        '<button class="google-social-btn" type="button" onclick="startGoogleOAuth(\'bind\')">' + googleSvg + '<span>綁定 Google 帳號</span></button>' +
+        (state.googleConfig.googleMode === 'gsi'
+          ? '<div id="gsiBindSlot" class="google-btn-slot"></div>'
+          : '<button class="google-social-btn" type="button" onclick="startGoogleOAuth(\'bind\')">' + googleSvg + '<span>綁定 Google 帳號</span></button>') +
       '</div>';
   }
 
@@ -2327,10 +2919,14 @@ function renderAccountModal() {
       avatarHtml +
       '<div style="min-width:0;">' +
         '<div style="font-size:16px;font-weight:900;">' + escHtml(u.username) + '</div>' +
-        '<div style="font-size:12px;color:#4ade80;margin-top:2px;">' + (u.role === 'teacher' ? '👩‍🏫 教師帳號' : '🎮 玩家領主') + '</div>' +
+        '<div style="font-size:12px;color:#4ade80;margin-top:2px;">' + (u.role === 'teacher' ? '👩‍🏫 教師帳號' : '🎓 學生領主') + '</div>' +
       '</div>' +
     '</div>' +
     googleSection;
+
+  if (!u.google_bound && state.googleConfig.googleMode === 'gsi') {
+    renderDirectGsiButton(document.getElementById('gsiBindSlot'), 'bind');
+  }
 }
 
 async function unbindGoogleAccount() {
@@ -2375,10 +2971,14 @@ setInterval(async () => {
       document.getElementById('authModal').style.display = 'none';
       await loadWorldAndProfile();
       centerOnHome(false);
+      openOnboardingIfNeeded();
     } catch {
       localStorage.removeItem('hexquiz_token');
       state.token = null;
+      renderSavedAccounts();
       document.getElementById('authModal').style.display = 'flex';
     }
+  } else {
+    renderSavedAccounts();
   }
 })();

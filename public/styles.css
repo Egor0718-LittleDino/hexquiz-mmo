@@ -848,11 +848,12 @@ canvas#minimapCanvas {
   text-shadow: 0 1px 3px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .shield-tooltip {
-  position: absolute; top: 42px; left: 50%; transform: translateX(-50%); z-index: 12;
-  width: 196px; background: rgba(15, 23, 42, 0.96); color: #fff;
+  position: absolute; bottom: calc(100% - 8px); left: 50%; transform: translateX(-50%); z-index: 12;
+  width: 210px; background: rgba(15, 23, 42, 0.96); color: #fff;
   border: 1px solid var(--color-border-gold); border-radius: 10px;
-  padding: 9px 11px; text-align: center; font-size: 12px; line-height: 1.5; font-weight: 700;
+  padding: 8px 11px; text-align: center; font-size: 12px; line-height: 1.5; font-weight: 700;
   pointer-events: none; opacity: 0; transition: opacity 0.14s;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
 }
 .shield-tooltip.show { opacity: 1; }
 .shield-tray {
@@ -899,7 +900,32 @@ canvas#minimapCanvas {
   border-radius: 6px; padding: 3px 0; font-size: 11px; font-weight: 800; text-align: center; cursor: pointer;
 }
 .ocean-chip.active { background: #0891b2; color: #fff; border-color: #fff; }
-.shield-hp-footer { margin: -4px auto 0; width: 146px; text-align: center; }
+.shield-hp-footer { margin: 2px auto 0; width: 160px; text-align: center; }
+.shield-sub-actions {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: -6px auto 6px;
+  padding: 0 6px;
+}
+.shield-sub-btn {
+  flex: 1;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  padding: 4px 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+.shield-sub-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.shield-sub-btn.repair { background: linear-gradient(180deg, #10b981, #047857); border-color: #6ee7b7; }
+.shield-sub-btn.evolve { background: linear-gradient(180deg, #f59e0b, #b45309); border-color: #fde047; color: #fff; }
+.shield-sub-btn.maxed  { background: rgba(30, 41, 59, 0.9); border-color: #fbbf24; color: #fde047; cursor: default; }
 .shield-hp-pill {
   display: inline-block; background: rgba(15, 23, 42, 0.92); color: #fff;
   padding: 2px 12px; border-radius: 999px; font-size: 13px; font-weight: 900; margin-bottom: 4px;
@@ -1385,6 +1411,152 @@ canvas#minimapCanvas {
   font-size: 12px;
   color: #7dd3fc;
   user-select: text;
+}
+
+/* --- Saved Quick-Login Accounts & Role Onboarding --- */
+.saved-accounts-wrap {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1.5px solid rgba(251, 191, 36, 0.4);
+  border-radius: 12px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+.saved-accounts-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--color-accent-bright);
+  margin-bottom: 7px;
+}
+.saved-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.saved-account-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.saved-account-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  background: #1e293b;
+  border: 1.5px solid var(--color-border);
+  border-radius: 10px;
+  color: var(--color-text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.saved-account-btn:hover {
+  border-color: var(--color-accent-bright);
+  background: #273549;
+}
+.saved-account-del {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: rgba(30, 41, 59, 0.7);
+  color: var(--color-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.saved-account-del:hover { color: #f87171; border-color: #f87171; }
+
+.role-pill-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.role-pill {
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1.5px solid var(--color-border);
+  background: #0f172a;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.role-pill.active {
+  border-color: var(--color-accent-bright);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fef3c7;
+}
+
+.role-card-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.role-choice-card {
+  background: #1e293b;
+  border: 2px solid var(--color-border);
+  border-radius: 14px;
+  padding: 14px 10px;
+  color: var(--color-text);
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.role-choice-card:hover { transform: translateY(-2px); border-color: rgba(251, 191, 36, 0.6); }
+.role-choice-card.selected {
+  border-color: #4ade80;
+  background: rgba(21, 128, 61, 0.24);
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.25);
+}
+.role-choice-title { font-size: 15.5px; font-weight: 900; margin: 6px 0 4px; color: var(--color-accent-bright); }
+.role-choice-desc { font-size: 11.5px; color: #cbd5e1; line-height: 1.45; }
+
+/* --- Terrain Evolution Encyclopedia --- */
+.evo-series-card {
+  grid-column: 1 / -1;
+  background: #1e293b;
+  border: 1.5px solid var(--color-border);
+  border-radius: 14px;
+  padding: 12px;
+}
+.evo-series-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 9px;
+}
+.evo-rarity {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.evo-rarity.common { background: rgba(74, 222, 128, 0.18); color: #86efac; }
+.evo-rarity.seasonal { background: rgba(244, 114, 182, 0.22); color: #f9a8d4; }
+.evo-rarity.legendary { background: rgba(251, 191, 36, 0.24); color: #fde047; }
+.evo-chain {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+.evo-node {
+  background: #0f172a;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 8px 6px;
+  text-align: center;
+}
+.evo-node-stars { font-size: 11px; color: #fbbf24; font-weight: 900; margin-bottom: 2px; }
+.evo-node-name { font-size: 12px; font-weight: 800; margin-top: 2px; }
+.evo-node-hp { font-size: 10.5px; color: #4ade80; font-weight: 700; margin-top: 2px; }
+@media (max-width: 680px) {
+  .evo-chain { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* --- Responsive: Tablet & Mobile --- */

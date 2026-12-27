@@ -7,9 +7,10 @@ import jwt from 'jsonwebtoken';
 import { Server as SocketIOServer } from 'socket.io';
 import { OAuth2Client } from 'google-auth-library';
 import {
-  PORT, JWT_SECRET, TEACHER_CODE, SUPABASE_URL, SUPABASE_ANON_KEY, GOOGLE_CLIENT_ID, BASE_ENERGY_COST,
+  PORT, JWT_SECRET, TEACHER_CODE, STRICT_TEACHER_CODE, SUPABASE_URL, SUPABASE_ANON_KEY, GOOGLE_CLIENT_ID, BASE_ENERGY_COST,
   REST_COOLDOWN_MS, REST_ENERGY_GAIN, DEFAULT_ROOM_ID,
-  VALID_TERRAINS, FLAG_PALETTE, TEAMS, ITEM_CATALOG, ITEM_MAP, MISSIONS
+  VALID_TERRAINS, FLAG_PALETTE, TEAMS, ITEM_CATALOG, ITEM_MAP, MISSIONS,
+  TERRAIN_EVOLUTIONS, getTerrainStageInfo
 } from './src/config.mjs';
 import { hexDistance } from './src/hex.mjs';
 import {
@@ -167,7 +168,8 @@ function getUserPayload(u, roomId = DEFAULT_ROOM_ID) {
     google_name: u.google_name || null,
     avatar_url: u.avatar_url || null,
     auth_provider: u.auth_provider || 'local',
-    has_password: Boolean(u.password_hash && u.password_hash.includes(':'))
+    has_password: Boolean(u.password_hash && u.password_hash.includes(':')),
+    role_selected: u.role_selected === 0 ? false : true
   };
 }
 
@@ -278,10 +280,14 @@ app.get('/health', (req, res) => {
 
 // --- Auth ---
 app.get('/api/auth/config', (req, res) => {
+  const googleMode = GOOGLE_CLIENT_ID ? 'gsi' : (SUPABASE_URL && SUPABASE_ANON_KEY ? 'supabase' : 'none');
   res.json({
-    googleEnabled: Boolean((SUPABASE_URL && SUPABASE_ANON_KEY) || GOOGLE_CLIENT_ID),
+    googleEnabled: googleMode !== 'none',
+    googleMode,
+    googleClientId: GOOGLE_CLIENT_ID || null,
     supabaseUrl: SUPABASE_URL || null,
-    supabaseAnonKey: SUPABASE_ANON_KEY || null
+    supabaseAnonKey: SUPABASE_ANON_KEY || null,
+    strictTeacherCode: STRICT_TEACHER_CODE
   });
 });
 
@@ -290,6 +296,7 @@ app.post('/api/auth/register', (req, res) => {
     const username = String(req.body.username || '').trim();
     const password = String(req.body.password || '');
     const teacherCode = String(req.body.teacherCode || '').trim();
+    const requestedRole = req.body.role === 'teacher' ? 'teacher' : 'student';
     const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
 
     if (username.length < 2 || username.length > 16 || password.length < 3) {
@@ -299,8 +306,13 @@ app.post('/api/auth/register', (req, res) => {
       return res.status(400).json({ error: '暱稱不可包含 < 或 > 符號' });
     }
     let role = 'student';
-    if (teacherCode) {
-      if (teacherCode !== TEACHER_CODE) return res.status(403).json({ error: '教師驗證碼不正確！' });
+    if (requestedRole === 'teacher' || teacherCode) {
+      if (STRICT_TEACHER_CODE && teacherCode !== TEACHER_CODE) {
+        return res.status(403).json({ error: '教師驗證碼不正確！' });
+      }
+      if (teacherCode && teacherCode !== TEACHER_CODE) {
+        return res.status(403).json({ error: '教師驗證碼不正確！' });
+      }
       role = 'teacher';
     }
 
@@ -309,8 +321,8 @@ app.post('/api/auth/register', (req, res) => {
 
     const result = runTx(() => {
       const info = db.prepare(`
-        INSERT INTO users (username, password_hash, role, flag_color, energy_updated_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO users (username, password_hash, role, role_selected, flag_color, energy_updated_at, created_at)
+        VALUES (?, ?, ?, 1, ?, ?, ?)
       `).run(username, hashPassword(password), role, flagColor, Date.now(), Date.now());
       const userId = Number(info.lastInsertRowid);
       const { member, spawnedTiles } = ensureMemberInRoom(targetRoom, userId);
@@ -407,9 +419,9 @@ app.post('/api/auth/google', async (req, res) => {
     const result = runTx(() => {
       const uniqueUsername = createUniqueUsername(desiredName);
       const info = db.prepare(`
-        INSERT INTO users (username, password_hash, role, flag_color, energy_updated_at, created_at, google_sub, google_email, google_name, avatar_url, auth_provider)
-        VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, 'google')
-      `).run(uniqueUsername, role, flagColor, Date.now(), Date.now(), profile.sub, profile.email, profile.name, profile.picture);
+        INSERT INTO users (username, password_hash, role, role_selected, flag_color, energy_updated_at, created_at, google_sub, google_email, google_name, avatar_url, auth_provider)
+        VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'google')
+      `).run(uniqueUsername, role, teacherCode ? 1 : 0, flagColor, Date.now(), Date.now(), profile.sub, profile.email, profile.name, profile.picture);
       const userId = Number(info.lastInsertRowid);
       const { member, spawnedTiles } = ensureMemberInRoom(targetRoom, userId);
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
@@ -496,6 +508,50 @@ app.post('/api/auth/set-password', auth, (req, res) => {
       .run(hashPassword(newPassword), nextProvider, req.user.id);
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
     res.json({ ok: true, user: getUserPayload(updated, roomId), message: '🔐 本地密碼已設定完成！' });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/complete-onboarding', auth, (req, res) => {
+  try {
+    const roomId = normalizeRoomId(req.body.roomId || DEFAULT_ROOM_ID);
+    const chosenRole = req.body.role === 'teacher' ? 'teacher' : 'student';
+    const teacherCode = String(req.body.teacherCode || '').trim();
+    const desiredName = String(req.body.username || '').trim();
+
+    if (chosenRole === 'teacher') {
+      if (STRICT_TEACHER_CODE && teacherCode !== TEACHER_CODE) {
+        return res.status(403).json({ error: '此伺服器需輸入正確的教師驗證碼！' });
+      }
+      if (teacherCode && teacherCode !== TEACHER_CODE) {
+        return res.status(403).json({ error: '教師驗證碼不正確！' });
+      }
+    }
+
+    const cur = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    let nextName = cur.username;
+    if (desiredName && desiredName !== cur.username) {
+      if (desiredName.length < 2 || desiredName.length > 16 || /[<>]/.test(desiredName)) {
+        return res.status(400).json({ error: '暱稱需 2~16 字，且不可含 < 或 >' });
+      }
+      const dup = db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(desiredName, req.user.id);
+      if (dup) return res.status(409).json({ error: '此領主暱稱已被其他人使用，請換一個！' });
+      nextName = desiredName;
+    }
+
+    db.prepare('UPDATE users SET role = ?, role_selected = 1, username = ? WHERE id = ?')
+      .run(chosenRole, nextName, req.user.id);
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    const token = jwt.sign({ id: updated.id, username: updated.username }, JWT_SECRET, { expiresIn: '7d' });
+    res.json({
+      ok: true,
+      token,
+      user: getUserPayload(updated, roomId),
+      message: chosenRole === 'teacher'
+        ? '👩‍🏫 歡迎老師！已解鎖題庫後台與班級房控功能！'
+        : '🎓 歡迎領主「' + updated.username + '」！開始答題擴張王國吧！'
+    });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -751,7 +807,7 @@ app.get('/api/world', (req, res) => {
 });
 
 // --- Shop, Missions, Daily ---
-app.get('/api/shop', (req, res) => res.json({ items: ITEM_CATALOG }));
+app.get('/api/shop', (req, res) => res.json({ items: ITEM_CATALOG, evolutions: TERRAIN_EVOLUTIONS }));
 
 app.post('/api/shop/buy', auth, (req, res) => {
   try {
@@ -949,7 +1005,7 @@ app.post('/api/items/use', auth, (req, res) => {
           let captured = false;
           if (nextHp <= 0) {
             captured = true;
-            db.prepare('UPDATE hex_tiles SET owner_id = ?, hp = 100, max_hp = 100, deco = NULL, shield_until = ? WHERE room_id = ? AND q = ? AND r = ?')
+            db.prepare('UPDATE hex_tiles SET owner_id = ?, hp = 100, max_hp = 100, deco = NULL, terrain_tier = 0, terrain_stage = NULL, shield_until = ? WHERE room_id = ? AND q = ? AND r = ?')
               .run(u.id, now + 45000, room.id, tq, tr);
             log = addBattleLog(room.id, 'capture', u.username, actorColor, item.icon + ' 使用' + item.name + '攻佔了 (' + tq + ',' + tr + ')！', tq, tr);
           } else {
@@ -960,36 +1016,95 @@ app.post('/api/items/use', auth, (req, res) => {
           message = captured ? (item.icon + ' 造成 ' + dmg + ' 傷害並佔領！') : (item.icon + ' 造成 ' + dmg + ' 傷害（剩 ' + nextHp + ' HP）！');
           broadcast = { roomId: room.id, attackerId: u.id, attackerName: u.username, srcQ: ownNb.q, srcR: ownNb.r, actionType: 'ATTACK', damage: dmg, captured, combo: 1, tile: updatedTile, leaderboard: getLeaderboard(room.id), fromItem: item.icon };
         }
-      } else if (item.cat === 'land' || item.cat === 'deco') {
+      } else if (item.cat === 'land' || item.cat === 'deco' || item.cat === 'terrain') {
         const tile = db.prepare('SELECT * FROM hex_tiles WHERE room_id = ? AND q = ? AND r = ?').get(room.id, tq, tr);
         if (!tile || !isFriendlyOwner(room.id, u.id, tile.owner_id)) throw new Error('只能對自己或隊友的領地使用此道具！');
-        if (item.cat === 'deco' && Number(tile.owner_id) !== Number(u.id)) throw new Error('建築裝飾只能蓋在自己的領地上！');
-        if (item.cat === 'deco') {
+        if ((item.cat === 'deco' || item.cat === 'terrain') && Number(tile.owner_id) !== Number(u.id)) {
+          throw new Error('地形卡與建築裝飾只能用在自己的領地上！');
+        }
+
+        let bAction = 'TRAIN';
+        let healAmount = 0;
+        let extraMeta = {};
+
+        if (item.cat === 'terrain') {
+          if (item.cardType === 'evolve') {
+            const curTier = Number(tile.terrain_tier || 0);
+            if (curTier >= 3) throw new Error('這塊領土已達最高 ★★★3 奇觀階級！');
+            const nextTier = tile.terrain === 'golden' ? 3 : curTier + 1;
+            const curStage = getTerrainStageInfo(tile.terrain, curTier);
+            const nextStage = getTerrainStageInfo(tile.terrain, nextTier);
+            const hpDelta = Math.max(40, nextStage.hpBonus - curStage.hpBonus);
+            const nextMax = Math.min(700, tile.max_hp + hpDelta);
+            const nextHp = Math.min(nextMax, tile.hp + hpDelta + 40);
+            db.prepare('UPDATE hex_tiles SET terrain_tier = ?, terrain_stage = ?, deco = ?, max_hp = ?, hp = ? WHERE room_id = ? AND q = ? AND r = ?')
+              .run(nextTier, nextStage.id, nextStage.id, nextMax, nextHp, room.id, tq, tr);
+            incStat(u.id, 'evolves', 1);
+            bAction = 'EVOLVE';
+            extraMeta = { tier: nextTier, stageName: nextStage.name, stageIcon: nextStage.icon };
+            message = '🌟 進化成功！升級為 ' + '★'.repeat(nextTier) + '「' + nextStage.icon + nextStage.name + '」（上限 +' + hpDelta + '）！';
+            if (nextTier >= 2) {
+              log = addBattleLog(room.id, 'capture', u.username, actorColor, '🌟 在 (' + tq + ',' + tr + ') 進化出 ' + '★'.repeat(nextTier) + nextStage.icon + nextStage.name + '！', tq, tr);
+            }
+          } else if (item.cardType === 'transform') {
+            const nextTerrain = item.terrainTo;
+            const nextTier = Number(item.startTier || 0);
+            const nextStage = getTerrainStageInfo(nextTerrain, nextTier);
+            const bonus = nextStage.hpBonus || 0;
+            const nextMax = Math.min(700, Math.max(tile.max_hp, 120 + bonus));
+            const nextHp = nextTerrain === 'golden' ? nextMax : Math.min(nextMax, tile.hp + Math.max(30, bonus));
+            const nextShield = nextTerrain === 'golden' ? Math.max(tile.shield_until || 0, now + 15 * 60000) : (tile.shield_until || 0);
+            db.prepare('UPDATE hex_tiles SET terrain = ?, terrain_tier = ?, terrain_stage = ?, deco = ?, max_hp = ?, hp = ?, shield_until = ? WHERE room_id = ? AND q = ? AND r = ?')
+              .run(nextTerrain, nextTier, nextStage.id, nextStage.id, nextMax, nextHp, nextShield, room.id, tq, tr);
+            if (nextTier >= 1) incStat(u.id, 'evolves', 1);
+            bAction = nextTier >= 3 ? 'EVOLVE' : 'TRANSFORM';
+            extraMeta = { tier: nextTier, stageName: nextStage.name, stageIcon: nextStage.icon, terrain: nextTerrain };
+            message = item.icon + ' 地形轉換完成！成為「' + nextStage.icon + nextStage.name + '」' + (nextTerrain === 'golden' ? '（附帶 15 分鐘金盾！）' : '！');
+            if (nextTerrain === 'golden') {
+              log = addBattleLog(room.id, 'capture', u.username, actorColor, '☀️ 使用太陽的恩賜在 (' + tq + ',' + tr + ') 降臨傳說 ★★★ 黃金聖殿！', tq, tr);
+            }
+          }
+        } else if (item.cat === 'deco') {
           db.prepare('UPDATE hex_tiles SET deco = ? WHERE room_id = ? AND q = ? AND r = ?').run(item.decoId, room.id, tq, tr);
+          bAction = 'DECORATE';
           message = item.icon + ' 已建造「' + item.name + '」！';
         } else if (item.id === 'soil_nutrient') {
-          const nh = Math.min(tile.max_hp, tile.hp + 60);
+          const nh = Math.min(tile.max_hp, tile.hp + 80);
+          healAmount = Math.max(10, nh - tile.hp);
           db.prepare('UPDATE hex_tiles SET hp = ? WHERE room_id = ? AND q = ? AND r = ?').run(nh, room.id, tq, tr);
-          message = '🧴 回復 60 滴血（' + nh + '/' + tile.max_hp + '）！';
+          bAction = 'REPAIR';
+          message = '💚 土地修復成功！回復 +' + (nh - tile.hp) + ' 滴血（' + nh + '/' + tile.max_hp + '）！';
         } else if (item.id === 'train_card') {
-          const nm = Math.min(500, tile.max_hp + 100), nh = Math.min(nm, tile.hp + 80);
+          const nm = Math.min(700, tile.max_hp + 100), nh = Math.min(nm, tile.hp + 80);
+          healAmount = Math.max(10, nh - tile.hp);
           db.prepare('UPDATE hex_tiles SET hp = ?, max_hp = ? WHERE room_id = ? AND q = ? AND r = ?').run(nh, nm, room.id, tq, tr);
           incStat(u.id, 'trains', 1);
+          bAction = 'TRAIN';
           message = '🃏 訓練卡發動！升級至 ' + nh + '/' + nm + '！';
         } else if (item.id === 'essence_dew') {
-          const nm = Math.min(500, tile.max_hp + 100);
+          const nm = Math.min(700, tile.max_hp + 100);
+          healAmount = nm - tile.hp;
           db.prepare('UPDATE hex_tiles SET hp = ?, max_hp = ? WHERE room_id = ? AND q = ? AND r = ?').run(nm, nm, room.id, tq, tr);
-          message = '💧 精華露發動！回滿至 ' + nm + '/' + nm + '！';
+          bAction = 'REPAIR';
+          message = '💧 精華露發動！完全修復並提升至 ' + nm + '/' + nm + '！';
         } else if (item.id === 'gold_shield' || item.id === 'angel_shield') {
           const m = item.id === 'angel_shield' ? 30 : 10;
           db.prepare('UPDATE hex_tiles SET shield_until = ? WHERE room_id = ? AND q = ? AND r = ?').run(now + m * 60000, room.id, tq, tr);
-          message = item.icon + ' 已展開 ' + m + ' 分鐘護盾！';
+          bAction = 'SHIELD';
+          message = item.icon + ' 已展開 ' + m + ' 分鐘免戰防護罩！';
         } else if (item.id === 'pet_ball') {
-          db.prepare('UPDATE hex_tiles SET deco = ?, hp = ? WHERE room_id = ? AND q = ? AND r = ?').run('sheep', Math.min(tile.max_hp, tile.hp + 30), room.id, tq, tr);
-          message = '🔴 召喚小夥伴並回血 +30！';
+          const nh = Math.min(tile.max_hp, tile.hp + 40);
+          healAmount = Math.max(10, nh - tile.hp);
+          db.prepare('UPDATE hex_tiles SET deco = ?, hp = ? WHERE room_id = ? AND q = ? AND r = ?').run('sheep', nh, room.id, tq, tr);
+          bAction = 'REPAIR';
+          message = '🔴 召喚小夥伴並修復土地 +40 血！';
         }
         updatedTile = getTileWithOwner(room.id, tq, tr);
-        broadcast = { roomId: room.id, attackerId: u.id, attackerName: u.username, srcQ: tq, srcR: tr, actionType: (item.cat === 'deco' || item.id === 'pet_ball') ? 'DECORATE' : 'TRAIN', tile: updatedTile, leaderboard: getLeaderboard(room.id), fromItem: item.icon };
+        broadcast = {
+          roomId: room.id, attackerId: u.id, attackerName: u.username, srcQ: tq, srcR: tr,
+          actionType: bAction, healAmount, ...extraMeta,
+          tile: updatedTile, leaderboard: getLeaderboard(room.id), fromItem: item.icon
+        };
       } else if (item.cat === 'wild') {
         if (item.id === 'random_portal') {
           const spot = db.prepare('SELECT q, r FROM hex_tiles WHERE room_id = ? AND owner_id IS NULL ORDER BY RANDOM() LIMIT 1').get(room.id);
@@ -1035,7 +1150,7 @@ app.post('/api/items/use', auth, (req, res) => {
       } else if (item.cat === 'special') {
         if (item.id === 'terrain_chest') {
           const g = 80 + Math.floor(Math.random() * 201);
-          const pool = ['bomb', 'witch_wand', 'essence_dew', 'gold_portal', 'angel_shield', 'berserk_axe', 'voucher_1000'];
+          const pool = ['card_evolve_scroll', 'card_sakura', 'card_evolve_scroll', 'card_snow', 'card_desert', 'bomb', 'witch_wand', 'essence_dew', 'gold_portal', 'angel_shield', 'card_golden_sun', 'voucher_1000'];
           const d = pool[Math.floor(Math.random() * pool.length)];
           db.prepare('UPDATE users SET gold = gold + ? WHERE id = ?').run(g, u.id);
           addItemToInventory(u.id, d, 1);
@@ -1109,6 +1224,12 @@ app.post('/api/action/start', auth, (req, res) => {
         }
       } else if (actionType === 'TRAIN') {
         if (!tile || !isFriendlyOwner(room.id, u.id, tile.owner_id)) throw new Error('只能訓練自己或同盟隊友的領地');
+      } else if (actionType === 'REPAIR') {
+        if (!tile || !isFriendlyOwner(room.id, u.id, tile.owner_id)) throw new Error('只能修復自己或同盟隊友的領地');
+        if (tile.hp >= tile.max_hp) throw new Error('這塊土地已是滿血狀態，可直接進行訓練或地形進化！');
+      } else if (actionType === 'EVOLVE') {
+        if (!tile || Number(tile.owner_id) !== Number(u.id)) throw new Error('只能進化自己的領地！');
+        if (Number(tile.terrain_tier || 0) >= 3) throw new Error('這塊領土已進化至最高 ★★★3 奇觀階級！');
       } else if (actionType === 'ATTACK') {
         if (!tile) throw new Error('此格是海域，請使用填海造陸');
         if (isFriendlyOwner(room.id, u.id, tile.owner_id)) throw new Error('不能攻擊自己或同盟隊友的領地');
@@ -1229,7 +1350,7 @@ app.post('/api/action/submit', auth, (req, res) => {
 
       const newGold = u.gold + goldReward;
       db.prepare('UPDATE users SET combo = ?, gold = ? WHERE id = ?').run(newCombo, newGold, u.id);
-      let captured = false, log = null;
+      let captured = false, log = null, healAmount = 0, evolveMeta = {};
 
       if (sess.action_type === 'ATTACK') {
         const tile = db.prepare('SELECT * FROM hex_tiles WHERE room_id = ? AND q = ? AND r = ?').get(sess.room_id, sess.target_q, sess.target_r);
@@ -1237,7 +1358,7 @@ app.post('/api/action/submit', auth, (req, res) => {
         const prevOwner = tile.owner_id ? db.prepare('SELECT username FROM users WHERE id = ?').get(tile.owner_id)?.username : null;
         if (tile.hp - damage <= 0) {
           captured = true;
-          db.prepare('UPDATE hex_tiles SET owner_id = ?, hp = 100, max_hp = 100, deco = NULL, shield_until = ? WHERE room_id = ? AND q = ? AND r = ?')
+          db.prepare('UPDATE hex_tiles SET owner_id = ?, hp = 100, max_hp = 100, deco = NULL, terrain_tier = 0, terrain_stage = NULL, shield_until = ? WHERE room_id = ? AND q = ? AND r = ?')
             .run(u.id, Date.now() + 45000, sess.room_id, sess.target_q, sess.target_r);
           log = addBattleLog(
             sess.room_id, 'capture', u.username, actorColor,
@@ -1262,22 +1383,51 @@ app.post('/api/action/submit', auth, (req, res) => {
         incStat(u.id, 'trains', 1);
         const tile = db.prepare('SELECT owner_id, hp, max_hp FROM hex_tiles WHERE room_id = ? AND q = ? AND r = ?').get(sess.room_id, sess.target_q, sess.target_r);
         if (tile && isFriendlyOwner(sess.room_id, u.id, tile.owner_id)) {
-          const nm = Math.min(500, tile.max_hp + 60);
+          const nm = Math.min(700, tile.max_hp + 60);
+          const nh = Math.min(nm, tile.hp + 60);
+          healAmount = nh - tile.hp;
           db.prepare('UPDATE hex_tiles SET hp = ?, max_hp = ? WHERE room_id = ? AND q = ? AND r = ?')
-            .run(Math.min(nm, tile.hp + 60), nm, sess.room_id, sess.target_q, sess.target_r);
+            .run(nh, nm, sess.room_id, sess.target_q, sess.target_r);
+        }
+      } else if (sess.action_type === 'REPAIR') {
+        incStat(u.id, 'trains', 1);
+        const tile = db.prepare('SELECT owner_id, hp, max_hp FROM hex_tiles WHERE room_id = ? AND q = ? AND r = ?').get(sess.room_id, sess.target_q, sess.target_r);
+        if (tile && isFriendlyOwner(sess.room_id, u.id, tile.owner_id)) {
+          const nh = Math.min(tile.max_hp, tile.hp + 140);
+          healAmount = Math.max(20, nh - tile.hp);
+          db.prepare('UPDATE hex_tiles SET hp = ? WHERE room_id = ? AND q = ? AND r = ?')
+            .run(nh, sess.room_id, sess.target_q, sess.target_r);
+        }
+      } else if (sess.action_type === 'EVOLVE') {
+        incStat(u.id, 'evolves', 1);
+        const tile = db.prepare('SELECT * FROM hex_tiles WHERE room_id = ? AND q = ? AND r = ? AND owner_id = ?').get(sess.room_id, sess.target_q, sess.target_r, u.id);
+        if (tile && Number(tile.terrain_tier || 0) < 3) {
+          const curTier = Number(tile.terrain_tier || 0);
+          const nextTier = tile.terrain === 'golden' ? 3 : curTier + 1;
+          const curStage = getTerrainStageInfo(tile.terrain, curTier);
+          const nextStage = getTerrainStageInfo(tile.terrain, nextTier);
+          const hpDelta = Math.max(40, nextStage.hpBonus - curStage.hpBonus);
+          const nm = Math.min(700, tile.max_hp + hpDelta);
+          const nh = Math.min(nm, tile.hp + hpDelta + 40);
+          db.prepare('UPDATE hex_tiles SET terrain_tier = ?, terrain_stage = ?, deco = ?, max_hp = ?, hp = ? WHERE room_id = ? AND q = ? AND r = ?')
+            .run(nextTier, nextStage.id, nextStage.id, nm, nh, sess.room_id, sess.target_q, sess.target_r);
+          evolveMeta = { tier: nextTier, stageName: nextStage.name, stageIcon: nextStage.icon, hpDelta };
+          if (nextTier >= 2) {
+            log = addBattleLog(sess.room_id, 'capture', u.username, actorColor, '🌟 答題施工完成！在 (' + sess.target_q + ',' + sess.target_r + ') 進化出 ' + '★'.repeat(nextTier) + nextStage.icon + nextStage.name + '！', sess.target_q, sess.target_r);
+          }
         }
       }
 
       const updatedTile = getTileWithOwner(sess.room_id, sess.target_q, sess.target_r);
       return {
         roomId: sess.room_id, isCorrect: true, correctIdx: qRow.correct_idx, explanation: qRow.explanation,
-        combo: newCombo, gold: newGold, goldReward, damage, captured,
+        combo: newCombo, gold: newGold, goldReward, damage, captured, healAmount, ...evolveMeta,
         actionType: sess.action_type, tile: updatedTile,
         missionBundle: getMissionBundle(u.id, sess.room_id), log,
         broadcast: {
           roomId: sess.room_id, attackerId: u.id, attackerName: u.username,
           srcQ: sess.src_q, srcR: sess.src_r, actionType: sess.action_type,
-          damage, captured, combo: newCombo, tile: updatedTile, leaderboard: getLeaderboard(sess.room_id)
+          damage, captured, healAmount, ...evolveMeta, combo: newCombo, tile: updatedTile, leaderboard: getLeaderboard(sess.room_id)
         }
       };
     });

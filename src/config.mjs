@@ -33,16 +33,17 @@ function loadOrCreateJwtSecret() {
 export const PORT = Number(process.env.PORT || 3000);
 export const JWT_SECRET = loadOrCreateJwtSecret();
 export const TEACHER_CODE = (process.env.TEACHER_CODE || 'TEACHER2026').trim();
+export const STRICT_TEACHER_CODE = String(process.env.STRICT_TEACHER_CODE || '').toLowerCase() === 'true';
 export const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://pcarafriddjfkzkxrvhw.supabase.co').trim().replace(/\/+$/, '');
 export const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || 'sb_publishable_pAtFJy33FOU21E3jnNAKOA_Oj1QmaUo').trim();
 export const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 export const BASE_ENERGY_COST = 10;
 export const ENERGY_REGEN_MS = 5000;
-export const REST_COOLDOWN_MS = 3 * 60 * 1000; // 3 minutes cooldown for free rest boost
+export const REST_COOLDOWN_MS = 3 * 60 * 1000;
 export const REST_ENERGY_GAIN = 40;
 export const DEFAULT_ROOM_ID = 'global';
 export const DEFAULT_WORLD_RADIUS = 14;
-export const VALID_TERRAINS = new Set(['grass', 'snow', 'desert', 'rock']);
+export const VALID_TERRAINS = new Set(['grass', 'snow', 'desert', 'rock', 'sakura', 'golden']);
 
 export const FLAG_PALETTE = [
   '#2563eb', '#dc2626', '#9333ea', '#ea580c',
@@ -56,34 +57,124 @@ export const TEAMS = {
   emerald: { id: 'emerald', name: '翡翠同盟', color: '#10b981', icon: '🌿' }
 };
 
+// PaGamO-inspired Terrain Card & Star Evolution System (0★ -> ★1 -> ★★2 -> ★★★3)
+export const TERRAIN_EVOLUTIONS = {
+  grass: {
+    seriesName: '草原牧場系列',
+    icon: '🌿',
+    rarity: 'common',
+    stages: [
+      { tier: 0, id: null,             name: '翡翠草原',     icon: '🌿', hpBonus: 0,   desc: '基礎草原地塊，萬物生長的起點' },
+      { tier: 1, id: 'pasture_sheep',  name: '小羊牧場',     icon: '🐑', hpBonus: 40,  desc: '★1 溫馨圍欄牧場，兩隻活潑小白羊跳躍' },
+      { tier: 2, id: 'pasture_cow',    name: '紅牛農莊',     icon: '🐄', hpBonus: 90,  desc: '★★2 豐收穀倉與乳牛牧場，防禦力大增' },
+      { tier: 3, id: 'pasture_castle', name: '皇家奇幻城堡', icon: '🏰', hpBonus: 160, desc: '★★★ 草原終極進化！雄偉雙塔要塞' }
+    ]
+  },
+  desert: {
+    seriesName: '荒沙綠洲系列',
+    icon: '🌵',
+    rarity: 'common',
+    stages: [
+      { tier: 0, id: null,             name: '暖陽金沙',   icon: '🌵', hpBonus: 0,   desc: '基礎荒沙地塊，金色沙丘綿延' },
+      { tier: 1, id: 'desert_camel',   name: '駱駝商隊',   icon: '🐪', hpBonus: 40,  desc: '★1 沙漠旅商帳篷與商隊補給站' },
+      { tier: 2, id: 'desert_oasis',   name: '翡翠綠洲',   icon: '🌴', hpBonus: 90,  desc: '★★2 碧藍湧泉與棕櫚環繞的沙漠明珠' },
+      { tier: 3, id: 'desert_pyramid', name: '黃金金字塔', icon: '🔺', hpBonus: 160, desc: '★★★ 荒沙終極進化！閃耀太陽神光輝' }
+    ]
+  },
+  snow: {
+    seriesName: '冬雪奇境系列',
+    icon: '❄️',
+    rarity: 'seasonal',
+    stages: [
+      { tier: 0, id: null,           name: '阿爾卑斯雪林', icon: '❄️', hpBonus: 0,   desc: '基礎雪地地塊，靜謐的銀白松林' },
+      { tier: 1, id: 'snow_snowman', name: '歡樂雪人村',   icon: '⛄', hpBonus: 40,  desc: '★1 戴紅圍巾的可愛雪人守護領土' },
+      { tier: 2, id: 'snow_cabin',   name: '極光雪屋',     icon: '🏔️', hpBonus: 90,  desc: '★★2 溫暖爐火木屋與節慶聖誕松' },
+      { tier: 3, id: 'snow_palace',  name: '冰晶宮殿',     icon: '💎', hpBonus: 160, desc: '★★★ 冬雪終極進化！璀璨冰晶尖塔' }
+    ]
+  },
+  rock: {
+    seriesName: '晶石高地系列',
+    icon: '💎',
+    rarity: 'common',
+    stages: [
+      { tier: 0, id: null,           name: '晶石高地',   icon: '🪨', hpBonus: 0,   desc: '基礎岩石地塊，蘊藏豐富秘銀礦脈' },
+      { tier: 1, id: 'rock_crystal', name: '秘銀水晶簇', icon: '🔮', hpBonus: 40,  desc: '★1 散發魔力的藍紫水晶礦柱' },
+      { tier: 2, id: 'rock_tower',   name: '魔法觀星塔', icon: '🗼', hpBonus: 90,  desc: '★★2 俯瞰大陸的符文觀測高塔' },
+      { tier: 3, id: 'rock_citadel', name: '雷霆水晶堡', icon: '⚡', hpBonus: 160, desc: '★★★ 高地終極進化！水晶能量要塞' }
+    ]
+  },
+  sakura: {
+    seriesName: '春櫻季節系列',
+    icon: '🌸',
+    rarity: 'seasonal',
+    stages: [
+      { tier: 0, id: null,            name: '粉櫻花原',     icon: '🌸', hpBonus: 20,  desc: '春季限定櫻花大地，粉嫩花海綻放' },
+      { tier: 1, id: 'sakura_seed',   name: '櫻花花叢',     icon: '🌺', hpBonus: 55,  desc: '★1 盛開櫻樹與飄落花瓣的浪漫庭園' },
+      { tier: 2, id: 'sakura_shrine', name: '櫻花神社',     icon: '⛩️', hpBonus: 115, desc: '★★2 朱紅鳥居與神聖落櫻神社' },
+      { tier: 3, id: 'sakura_temple', name: '千年櫻天守閣', icon: '🏯', hpBonus: 185, desc: '★★★ 春櫻終極進化！漫天花雨奇觀' }
+    ]
+  },
+  golden: {
+    seriesName: '黃金傳說系列',
+    icon: '👑',
+    rarity: 'legendary',
+    stages: [
+      { tier: 0, id: null,         name: '輝金聖土',           icon: '✨', hpBonus: 60,  desc: '稀世黃金地脈' },
+      { tier: 1, id: 'golden_sun', name: '太陽的恩賜（金殿）', icon: '☀️', hpBonus: 240, desc: '★★★ 傳說級奇觀！極致血量與金光環繞' },
+      { tier: 2, id: 'golden_sun', name: '太陽的恩賜（金殿）', icon: '☀️', hpBonus: 240, desc: '★★★ 傳說級奇觀！極致血量與金光環繞' },
+      { tier: 3, id: 'golden_sun', name: '太陽的恩賜（金殿）', icon: '☀️', hpBonus: 240, desc: '★★★ 傳說級奇觀！極致血量與金光環繞' }
+    ]
+  }
+};
+
+export function getTerrainStageInfo(terrain, tier = 0) {
+  const series = TERRAIN_EVOLUTIONS[terrain] || TERRAIN_EVOLUTIONS.grass;
+  const clamped = Math.max(0, Math.min(3, Number(tier) || 0));
+  return series.stages[clamped] || series.stages[0];
+}
+
 export const ITEM_CATALOG = [
   { id: 'green_potion',  cat: 'energy',  icon: '🧪', name: '綠色藥水',     price: 40,  target: 'self',        desc: '立即回復 30 點答題能量（不可交易）' },
   { id: 'rice_cake',     cat: 'energy',  icon: '🍡', name: '新春年糕',     price: 55,  target: 'self',        desc: '香甜點心，回復 45 點能量（不可交易）' },
   { id: 'purple_pill',   cat: 'energy',  icon: '💊', name: '紫色藥丸',     price: 75,  target: 'self',        desc: '濃縮藥丸，回復 60 點能量（不可交易）' },
   { id: 'banana_tower',  cat: 'energy',  icon: '🍌', name: '香蕉能量塔',   price: 110, target: 'self',        desc: '素養能量塔，回復 100 點能量（不可交易）' },
   { id: 'chicken_soup',  cat: 'energy',  icon: '🍲', name: '心靈雞湯',     price: 145, target: 'self',        desc: '暖胃補氣，直接補滿全部能量（不可交易）' },
+
   { id: 'water_gun',     cat: 'attack',  icon: '🔫', name: '強力水槍',     price: 60,  target: 'enemy',       desc: '對相鄰敵地噴射造成 40 點傷害' },
   { id: 'bomb',          cat: 'attack',  icon: '💣', name: '重型炸彈',     price: 110, target: 'enemy',       desc: '對相鄰敵地引爆造成 80 點重傷害' },
   { id: 'witch_wand',    cat: 'attack',  icon: '🪄', name: '女巫魔杖',     price: 180, target: 'enemy',       desc: '無視並破除護盾，造成 120 點魔法傷害！' },
   { id: 'monster_van',   cat: 'attack',  icon: '🚐', name: '怪獸保育車',   price: 120, target: 'enemy',       desc: '移除敵方土地上的建築／小夥伴並獲得 50 金幣' },
   { id: 'duck_breast',   cat: 'attack',  icon: '🦆', name: '迷幻鴨胸',     price: 150, target: 'enemy',       desc: '誘惑奪取敵方建築／小夥伴，直接變現 90 金幣' },
-  { id: 'soil_nutrient', cat: 'land',    icon: '🧴', name: '土地營養劑',   price: 50,  target: 'own',         desc: '立即為自己或隊友土地回復 60 滴血' },
-  { id: 'train_card',    cat: 'land',    icon: '🃏', name: '訓練卡',       price: 90,  target: 'own',         desc: '免答題直接完成訓練（上限+100、回血+80）' },
-  { id: 'essence_dew',   cat: 'land',    icon: '💧', name: '精華露',       price: 130, target: 'own',         desc: '土地血量上限 +100 並直接回滿血！' },
+
+  { id: 'soil_nutrient', cat: 'land',    icon: '🧴', name: '土地營養劑',   price: 50,  target: 'own',         desc: '立即修復自己或隊友土地 +80 滴血（附治療光效）' },
+  { id: 'train_card',    cat: 'land',    icon: '🃏', name: '土地訓練卡',   price: 90,  target: 'own',         desc: '免答題直接強化土地（上限+100、回血+80，不改地形外觀）' },
+  { id: 'essence_dew',   cat: 'land',    icon: '💧', name: '精華露',       price: 130, target: 'own',         desc: '土地血量上限 +100 並直接完全修復至滿血！' },
   { id: 'gold_shield',   cat: 'land',    icon: '🛡️', name: '黃金防護罩',   price: 100, target: 'own',         desc: '賦予土地 10 分鐘免戰防護罩' },
   { id: 'angel_shield',  cat: 'land',    icon: '👼', name: '天使防護罩',   price: 200, target: 'own',         desc: '賦予土地 30 分鐘神聖免戰防護罩' },
-  { id: 'pet_ball',      cat: 'land',    icon: '🔴', name: '寵物球',       price: 70,  target: 'own',         desc: '在土地上安撫召喚可愛放牧小夥伴並回血 +30' },
+  { id: 'pet_ball',      cat: 'land',    icon: '🔴', name: '寵物球',       price: 70,  target: 'own',         desc: '在土地上安撫召喚可愛放牧小夥伴並修復 +40 血' },
+
   { id: 'driftwood',     cat: 'wild',    icon: '🪵', name: '漂流木',       price: 110, target: 'ocean',       desc: '免答題直接將相鄰海洋填海造陸！' },
   { id: 'ocean_badge',   cat: 'wild',    icon: '🐳', name: '海洋保育徽章', price: 85,  target: 'ocean',       desc: '保護指定海域 15 分鐘禁止任何人填海' },
   { id: 'land_ticket',   cat: 'wild',    icon: '🎫', name: '土地券',       price: 130, target: 'neutral',     desc: '免答題直接佔領一塊相鄰中立野地' },
   { id: 'random_portal', cat: 'wild',    icon: '🌀', name: '隨機傳送門',   price: 140, target: 'self',        desc: '隨機傳送到地圖某處無主野地開闢前進基地！' },
   { id: 'gold_portal',   cat: 'wild',    icon: '✨', name: '黃金傳送門',   price: 220, target: 'any_neutral', desc: '無須相鄰！點擊地圖任意中立野地直接傳送佔領' },
-  { id: 'terrain_chest', cat: 'special', icon: '🎁', name: '地形寶箱',     price: 100, target: 'self',        desc: '開啟隨機獲得 80~280 金幣＋1 個稀有道具！' },
+
+  { id: 'terrain_chest', cat: 'special', icon: '🎁', name: '地形寶箱',     price: 100, target: 'self',        desc: '開啟獲得 80~280 金幣＋隨機稀有地形卡／進階道具！' },
   { id: 'red_envelope',  cat: 'special', icon: '🧧', name: '幸運紅包',     price: 120, target: 'self',        desc: '試試手氣！隨機開出 50~500 金幣或兌換券' },
   { id: 'voucher_1000',  cat: 'special', icon: '💵', name: '1,000元兌換券', price: 0,  target: 'self',        desc: '珍貴財富兌換券，使用直接獲得 1,000 金幣！', notForSale: true },
   { id: 'berserk_axe',   cat: 'special', icon: '🪓', name: '狂戰士飛斧',   price: 160, target: 'self',        desc: '30 分鐘內答題攻擊傷害提升 +50%！' },
   { id: 'sage_stone',    cat: 'special', icon: '💎', name: '賢者之石',     price: 150, target: 'self',        desc: '30 分鐘內答題獲得金幣 ×2 倍！' },
   { id: 'ancient_tome',  cat: 'special', icon: '📜', name: '上古魔書',     price: 160, target: 'self',        desc: '30 分鐘內答題能量消耗減半（只需 5 點）！' },
+
+  // PaGamO Terrain Cards & Evolution Cards!
+  { id: 'card_evolve_scroll', cat: 'terrain', icon: '🌟', name: '地形進化卷軸',   price: 120, target: 'own', cardType: 'evolve',    desc: '免答題立即讓土地進化 +1 星（0★→★1→★★2→★★★3）並提升血量上限！' },
+  { id: 'card_sakura',        cat: 'terrain', icon: '🌸', name: '春櫻地形卡',     price: 95,  target: 'own', cardType: 'transform', terrainTo: 'sakura', startTier: 1, desc: '季節限定！將領土轉為「春櫻系列 ★1 櫻花花叢」，可再進化至神社與天守閣！' },
+  { id: 'card_golden_sun',    cat: 'terrain', icon: '☀️', name: '太陽的恩賜卡',   price: 360, target: 'own', cardType: 'transform', terrainTo: 'golden', startTier: 3, desc: '傳說級 ★★★ 金卡！直接建造「黃金太陽聖殿」（上限+240、滿血、15分鐘金盾）！' },
+  { id: 'card_grass',         cat: 'terrain', icon: '🌿', name: '草原之力卡',     price: 45,  target: 'own', cardType: 'transform', terrainTo: 'grass',  startTier: 0, desc: '將領土轉為草原基底（可進化：小羊牧場 → 紅牛農莊 → 皇家城堡）' },
+  { id: 'card_desert',        cat: 'terrain', icon: '🌵', name: '荒沙之力卡',     price: 45,  target: 'own', cardType: 'transform', terrainTo: 'desert', startTier: 0, desc: '將領土轉為荒沙基底（可進化：駱駝商隊 → 翡翠綠洲 → 黃金金字塔）' },
+  { id: 'card_snow',          cat: 'terrain', icon: '❄️', name: '雪地之力卡',     price: 55,  target: 'own', cardType: 'transform', terrainTo: 'snow',   startTier: 0, desc: '將領土轉為冬雪基底（可進化：歡樂雪人 → 極光雪屋 → 冰晶宮殿）' },
+  { id: 'card_rock',          cat: 'terrain', icon: '💎', name: '晶石之力卡',     price: 55,  target: 'own', cardType: 'transform', terrainTo: 'rock',   startTier: 0, desc: '將領土轉為晶石基底（可進化：秘銀水晶 → 魔法觀星塔 → 雷霆水晶堡）' },
+
   { id: 'deco_castle',   cat: 'deco',    icon: '🏰', name: '奇幻城堡',     price: 80,  target: 'own', decoId: 'castle', desc: '在自己領地上建造雄偉的雙塔城堡' },
   { id: 'deco_shrine',   cat: 'deco',    icon: '⛩️', name: '櫻花神社',     price: 60,  target: 'own', decoId: 'shrine', desc: '建造朱紅鳥居與落櫻紛飛的粉色神社' },
   { id: 'deco_sheep',    cat: 'deco',    icon: '🐑', name: '放牧小羊',     price: 40,  target: 'own', decoId: 'sheep',  desc: '圍起溫馨牧場，養兩隻活潑跳躍的小白羊' },
@@ -99,11 +190,12 @@ export const MONSTER_TEMPLATES = [
 ];
 
 export const MISSIONS = [
-  { id: 'm_ans_3',     title: '🎓 知識啟程', desc: '累計答對 3 題',           stat: 'correct_answers', target: 3,  rewardGold: 120, rewardItem: 'terrain_chest', rewardQty: 1 },
-  { id: 'm_land_10',   title: '🚩 擴張帝國', desc: '在目前房間擁有至少 10 塊領地', stat: 'land_count', target: 10, rewardGold: 200, rewardItem: 'bomb',          rewardQty: 2 },
-  { id: 'm_reclaim_1', title: '🏝️ 精衛填海', desc: '完成 1 次填海造陸',       stat: 'reclaims',        target: 1,  rewardGold: 150, rewardItem: 'driftwood',     rewardQty: 1 },
-  { id: 'm_boss_1',    title: '⚔️ 魔物獵人', desc: '對野生魔物發動 1 次討伐', stat: 'boss_hits',       target: 1,  rewardGold: 220, rewardItem: 'witch_wand',    rewardQty: 1 },
-  { id: 'm_train_2',   title: '🔨 固若金湯', desc: '完成 2 次領地訓練',       stat: 'trains',          target: 2,  rewardGold: 140, rewardItem: 'gold_shield',   rewardQty: 1 }
+  { id: 'm_ans_3',     title: '🎓 知識啟程', desc: '累計答對 3 題',               stat: 'correct_answers', target: 3,  rewardGold: 120, rewardItem: 'terrain_chest',      rewardQty: 1 },
+  { id: 'm_evolve_1',  title: '🌟 奇觀建築師', desc: '完成 1 次進階地形進化',     stat: 'evolves',         target: 1,  rewardGold: 180, rewardItem: 'card_sakura',        rewardQty: 1 },
+  { id: 'm_land_10',   title: '🚩 擴張帝國', desc: '在目前房間擁有至少 10 塊領地', stat: 'land_count',      target: 10, rewardGold: 200, rewardItem: 'card_evolve_scroll', rewardQty: 1 },
+  { id: 'm_reclaim_1', title: '🏝️ 精衛填海', desc: '完成 1 次填海造陸',           stat: 'reclaims',        target: 1,  rewardGold: 150, rewardItem: 'driftwood',          rewardQty: 1 },
+  { id: 'm_boss_1',    title: '⚔️ 魔物獵人', desc: '對野生魔物發動 1 次討伐',     stat: 'boss_hits',       target: 1,  rewardGold: 220, rewardItem: 'witch_wand',         rewardQty: 1 },
+  { id: 'm_train_2',   title: '🔨 固若金湯', desc: '完成 2 次領地訓練或修復',     stat: 'trains',          target: 2,  rewardGold: 140, rewardItem: 'gold_shield',        rewardQty: 1 }
 ];
 
 export const DEFAULT_QUESTIONS = [

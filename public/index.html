@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Outfit:wght@500;700;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
 
@@ -230,6 +231,7 @@
     <div id="shieldLevel" class="shield-level">⭐ Lv.1</div>
     <button id="shieldMainBtn" class="shield-main-btn train">🔨 訓練</button>
   </div>
+  <div id="shieldSubActions" class="shield-sub-actions"></div>
   <div id="shieldHpFooter" class="shield-hp-footer">
     <div id="shieldHpPill" class="shield-hp-pill">100/100</div>
     <div class="shield-hp-track"><div id="shieldHpFill" class="shield-hp-fill" style="width:100%"></div></div>
@@ -393,13 +395,14 @@
   </div>
 </div>
 
-<!-- Bag & Shop Modal -->
+<!-- Bag, Shop & Terrain Evolution Encyclopedia Modal -->
 <div id="itemModal" class="modal-overlay" onclick="if(event.target===this)this.style.display='none'">
   <div class="modal-box">
     <div class="modal-header">
-      <div style="display:flex;gap:8px;align-items:center;">
-        <button id="modeBagBtn" class="tab-btn active" onclick="switchItemModalMode('bag')">🎒 我的背包</button>
-        <button id="modeShopBtn" class="tab-btn" onclick="switchItemModalMode('shop')">🛒 道具商店</button>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button id="modeBagBtn" class="tab-btn active" onclick="switchItemModalMode('bag')">🎒 背包</button>
+        <button id="modeShopBtn" class="tab-btn" onclick="switchItemModalMode('shop')">🛒 商店</button>
+        <button id="modeEvoBtn" class="tab-btn" onclick="switchItemModalMode('evo')">📖 地形進化圖鑑</button>
       </div>
       <div style="display:flex;align-items:center;gap:12px;">
         <span style="font-size:14.5px;color:#fbbf24;font-weight:900;">🪙 <span id="modalGoldText">0</span></span>
@@ -413,10 +416,16 @@
 
 <!-- Auth Modal -->
 <div id="authModal" class="modal-overlay" style="display:flex;">
-  <div class="modal-box" style="max-width:420px;">
+  <div class="modal-box" style="max-width:430px;">
     <h2 style="margin:0 0 6px;text-align:center;color:var(--color-accent-bright);font-size:21px;">🏰 進入 HexQuiz 多人大陸</h2>
-    <p id="authRoomHint" style="margin:0 0 14px;text-align:center;font-size:12.5px;color:var(--color-muted);">答題佔地 × 聯盟對戰 × 班級限時賽</p>
+    <p id="authRoomHint" style="margin:0 0 12px;text-align:center;font-size:12.5px;color:var(--color-muted);">答題佔地 × 地形進化 × 班級限時賽</p>
 
+    <div id="savedAccountsWrap" class="saved-accounts-wrap" style="display:none;">
+      <div class="saved-accounts-title">⚡ 先前登入紀錄（一鍵快速登入）</div>
+      <div id="savedAccountsList" class="saved-accounts-list"></div>
+    </div>
+
+    <div id="gsiAuthSlot" class="google-btn-slot" style="display:none;margin-bottom:6px;"></div>
     <button id="googleLoginBtn" class="google-social-btn" type="button" onclick="startGoogleOAuth('login')">
       <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.5 2.4-7.2 2.4-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
       <span>使用 Google 帳號登入</span>
@@ -428,16 +437,48 @@
       <button id="tabReg" class="tab-btn active" onclick="setAuthMode('register')">註冊新王國（送 7 格）</button>
       <button id="tabLogin" class="tab-btn" onclick="setAuthMode('login')">老玩家登入</button>
     </div>
+    <div id="regRolePickWrap" class="role-pill-row">
+      <button id="regRoleStudent" type="button" class="role-pill active" onclick="setRegRole('student')">🎓 我是學生</button>
+      <button id="regRoleTeacher" type="button" class="role-pill" onclick="setRegRole('teacher')">👩‍🏫 我是老師</button>
+    </div>
     <label class="field-label" for="authUser">領主暱稱</label>
     <input id="authUser" class="text-input" placeholder="輸入領主暱稱（2~16 字）" autocomplete="username" />
     <label class="field-label" for="authPass">密碼</label>
     <input id="authPass" type="password" class="text-input" placeholder="輸入密碼（至少 3 碼）" autocomplete="current-password" onkeydown="if(event.key==='Enter')submitAuth()" />
-    <div id="teacherCodeRegWrap">
-      <label class="field-label" for="authTeacherCode">教師驗證碼（選填，學生留空即可）</label>
-      <input id="authTeacherCode" type="password" class="text-input" placeholder="若為老師請輸入驗證碼解鎖題庫後台" />
+    <div id="teacherCodeRegWrap" style="display:none;">
+      <label class="field-label" for="authTeacherCode">教師驗證碼（預設可留空直接開通）</label>
+      <input id="authTeacherCode" type="password" class="text-input" placeholder="若管理員有啟用嚴格教師碼請輸入" />
     </div>
     <div id="authErr" style="color:#f87171;font-size:13px;font-weight:700;margin-bottom:8px;min-height:18px;"></div>
     <button id="authSubmitBtn" class="action-btn btn-primary" onclick="submitAuth()">🚩 建立我的 7 格王國並開戰！</button>
+  </div>
+</div>
+
+<!-- First-Time Role Onboarding Modal (Teacher vs Student!) -->
+<div id="onboardingModal" class="modal-overlay">
+  <div class="modal-box" style="max-width:460px;">
+    <h2 style="margin:0 0 6px;text-align:center;color:var(--color-accent-bright);font-size:20px;">✨ 歡迎加入 HexQuiz 大陸！</h2>
+    <p style="margin:0 0 14px;text-align:center;font-size:13px;color:var(--color-muted);">第一次登入請選擇你的身分，系統會自動記住你的帳號供日後快速登入：</p>
+    <div class="role-card-grid">
+      <button id="onboardStudentCard" type="button" class="role-choice-card selected" onclick="selectOnboardingRole('student')">
+        <div style="font-size:32px;">🎓</div>
+        <div class="role-choice-title">我是學生</div>
+        <div class="role-choice-desc">答題搶地、收集地形卡、進化三星奇觀與討伐 BOSS</div>
+      </button>
+      <button id="onboardTeacherCard" type="button" class="role-choice-card" onclick="selectOnboardingRole('teacher')">
+        <div style="font-size:32px;">👩‍🏫</div>
+        <div class="role-choice-title">我是老師</div>
+        <div class="role-choice-desc">完整玩法 ＋ 解鎖 CSV 題庫後台、班級限時賽與全房補給</div>
+      </button>
+    </div>
+    <label class="field-label" for="onboardNameInput">確認你的領主暱稱</label>
+    <input id="onboardNameInput" class="text-input" maxlength="16" placeholder="輸入 2~16 字暱稱" />
+    <div id="onboardTeacherCodeWrap" style="display:none;">
+      <label class="field-label" for="onboardTeacherCode">教師驗證碼（若未強制可留空）</label>
+      <input id="onboardTeacherCode" type="password" class="text-input" placeholder="選填教師驗證碼" />
+    </div>
+    <div id="onboardErr" style="color:#f87171;font-size:13px;font-weight:700;min-height:18px;margin-bottom:6px;"></div>
+    <button class="action-btn btn-primary" onclick="submitOnboardingRole()">🚀 確認身分，進入我的王國！</button>
   </div>
 </div>
 
